@@ -126,6 +126,7 @@ def selectAssembyImagesByHold(emprise_vector, input_repertories_list, output_fil
         print(cyan + "selectAssembyImagesByHold() : " + endC + "is_vrtfile : " + str(is_vrtfile))
         print(cyan + "selectAssembyImagesByHold() : " + endC + "is_band_stack : " + str(is_band_stack))
         print(cyan + "selectAssembyImagesByHold() : " + endC + "is_clean_zero : " + str(is_clean_zero))
+        print(cyan + "selectAssembyImagesByHold() : " + endC + "is_clean_zero_output : " + str(is_clean_zero_output))
         print(cyan + "selectAssembyImagesByHold() : " + endC + "clean_zero_value : " + str(clean_zero_value))
         print(cyan + "selectAssembyImagesByHold() : " + endC + "pixel_size_x : " + str(pixel_size_x))
         print(cyan + "selectAssembyImagesByHold() : " + endC + "pixel_size_y : " + str(pixel_size_y))

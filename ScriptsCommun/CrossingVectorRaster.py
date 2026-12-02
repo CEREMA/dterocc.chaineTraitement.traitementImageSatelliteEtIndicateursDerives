@@ -32,6 +32,7 @@ A Reflechir/A faire :
 # Import des bibliothèques python
 from __future__ import print_function
 import os,sys,glob,argparse,shutil
+import numpy as np
 from osgeo import ogr
 #from rasterstats2 import raster_stats
 from rasterstats2 import zonal_stats
@@ -47,6 +48,32 @@ from Lib_postgis import createDatabase, dropDatabase, openConnection, closeConne
 # debug = 2 : affichage supérieur de commentaires lors de l'execution du script etc...
 debug = 2
 
+
+###########################################################################################################################################
+# FONCTION setFieldOGR()                                                                                                                  #
+###########################################################################################################################################
+def setFieldOGR(feature, field_name, value):
+    """
+    # ROLE:
+    # Affecte une valeur à un champ OGR après conversion éventuelle
+    # des types scalaires NumPy en types Python natifs.
+    #
+    # Compatible avec les différents types de données utilisés
+    # dans statisticsVectorRaster().
+    """
+
+    if value is None:
+        return
+
+    # Conversion des types scalaires NumPy
+    if isinstance(value, np.generic):
+        value = value.item()
+
+    # Affectation de la valeur au champ OGR
+    feature.SetField(field_name, value)
+
+    return
+    
 ###########################################################################################################################################
 # FONCTION cleanSmallPolygons()                                                                                                           #
 ###########################################################################################################################################
@@ -810,7 +837,8 @@ def statisticsVectorRaster(image_input, vector_input, vector_output, band_number
                 q = int(float(qstr))
                 value_statis = polygone_stats[stats]
                 name_col = "centile_" + str(q)
-                feature.SetField(name_col, value_statis)
+                #feature.SetField(name_col, value_statis)
+                setFieldOGR(feature, name_col, value_statis)
             elif (stats == 'DateMaj') or  (stats == 'SrcMaj') :          # Cas particulier de 'DateMaj' et 'SrcMaj' : le nom de la colonne est DateMaj ou SrcMaj, mais la statistique utilisée est identifiée par majority
                 name_col = stats                                         # Nom de la colonne. Ex : 'DateMaj'
                 value_statis = polygone_stats['majority']                # Valeur majoritaire. Ex : '203'
@@ -818,7 +846,8 @@ def statisticsVectorRaster(image_input, vector_input, vector_output, band_number
                     value_statis_class = 'nan'
                 else :
                     value_statis_class = class_label_dico[value_statis]  # Transformation de la valeur au regard du dictionnaire. Ex : '2011'
-                feature.SetField(name_col, value_statis_class)           # Ajout dans la colonne
+                #feature.SetField(name_col, value_statis_class)           # Ajout dans la colonne
+                setFieldOGR(feature, name_col, value_statis_class)
 
             elif (stats == 'count') :
                 name_col = stats
@@ -839,7 +868,8 @@ def statisticsVectorRaster(image_input, vector_input, vector_output, band_number
 
                 if str(type(value_statis_class)) == "<class 'numpy.uint8'>" :
                     value_statis_class = int(value_statis_class)
-                feature.SetField(name_col, value_statis_class)
+                #feature.SetField(name_col, value_statis_class)
+                setFieldOGR(feature, name_col, value_statis_class)
 
         layer.SetFeature(feature)
         feature.Destroy()

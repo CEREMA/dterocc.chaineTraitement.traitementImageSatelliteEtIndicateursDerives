@@ -232,7 +232,7 @@ def exportBdNBFromPostgres(input_vector, output_directory, buffer_size=0, fields
     connection = openConnection(postgis_database_name, user_name=postgis_user_name, password=postgis_password, ip_host=postgis_ip_host, num_port=postgis_num_port, schema_name=postgis_schema_name)
     tables_list = getAllTables(connection, postgis_schema_name, print_result=False)
     for table_name in tables_list :
-        columns_list = getAllColumns(connection, table_name, print_result=False)
+        columns_list = getAllColumns(connection, postgis_schema_name, table_name, print_result=False)
         fields_and_tables_dico[table_name] = columns_list
         ##formatted_columns = [col for col in columns_list]
         ##print(f"'{table_name}':{formatted_columns},")

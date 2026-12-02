@@ -35,7 +35,7 @@ A Reflechir/A faire :
 
 # Import des bibliothèques python
 from __future__ import print_function
-import os,sys,glob,argparse
+import os, sys, glob, argparse
 from osgeo import gdal,ogr
 from Lib_raster import getPixelSizeImage, getProjectionImage, getEmpriseImage, getPixelWidthXYImage, createBinaryMask, polygonizeRaster
 from Lib_vector import relabelVectorFromMajorityPixelsRaster,fusionNeighbourGeometryBySameValue, cutVectorAll, multigeometries2geometries, cleanLabelPolygons, renameFieldsVector
@@ -53,12 +53,13 @@ debug = 3
 ###########################################################################################################################################
 # FONCTION vectorizeClassification                                                                                                        #
 ###########################################################################################################################################
-def vectorizeClassification(image_input, vector_output, name_column, umc_list, tilesize, enable_reaffectation_raster, enable_meanshift_filtering, enable_segmentation, enable_small_region_merging, enable_vectorization, enable_boundaries, boundaries_vector, enable_dissolve, enable_reaffectation_vector, enable_cor_bord, wrongval_list, path_time_log, expression="(im1b1==11000?400:(im1b1==12200?100:(im1b1==21000?300:(im1b1==22000?200:im1b1))))", ram_otb=0, format_vector='ESRI Shapefile',  extension_raster=".tif", extension_vector=".shp", save_results_intermediate=False, overwrite=True) :
+def vectorizeClassification(boundaries_vector, image_input, vector_output, name_column, umc_list, tilesize, enable_reaffectation_raster, enable_meanshift_filtering, enable_segmentation, enable_small_region_merging, enable_vectorization, enable_boundaries, enable_dissolve, enable_reaffectation_vector, enable_cor_bord, wrongval_list, path_time_log, expression="(im1b1==11000?400:(im1b1==12200?100:(im1b1==21000?300:(im1b1==22000?200:im1b1))))", ram_otb=0, format_vector='ESRI Shapefile',  extension_raster=".tif", extension_vector=".shp", save_results_intermediate=False, overwrite=True) :
     """
     # ROLE:
     #     fonction de vectorisation et renseignement des valeurs de classification
     #
     # ENTREES DE LA FONCTION :
+    #    boundaries_vector : vecteur de découpe
     #    image_input : fichier image raster de la classification à vectoriser
     #    vector_output : fichier vecteur résultat de la vectorisation de la classification
     #    name_column : nom de la colonne du fichier shape contenant l'information de classification
@@ -71,7 +72,6 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
     #    enable_small_region_merging : activation du merge des petites régions.
     #    enable_vectorization : activation de la vectorisation
     #    enable_boundaries : activation du decoupage
-    #    boundaries_vector : vecteur de découpe
     #    enable_dissolve : activation de la fusion des polygones voisin
     #    enable_reaffectation_vector : activation de la réaffectation du vecteur
     #    enable_cor_bord : activation de la correction des pixels en bord de zone
@@ -96,6 +96,7 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
     timeLine(path_time_log, starting_event)
 
     if debug >= 3:
+        print(cyan + "vectorizeClassification() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "image_input : " + str(image_input) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "vector_output : " + str(vector_output) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "name_column : " + str(name_column) + endC)
@@ -107,7 +108,6 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
         print(cyan + "vectorizeClassification() : " + endC + "enable_small_region_merging : " + str(enable_small_region_merging) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "enable_vectorization : " + str(enable_vectorization) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "enable_boundaries : " + str(enable_boundaries) + endC)
-        print(cyan + "vectorizeClassification() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "enable_dissolve : " + str(enable_dissolve) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "enable_reaffectation_vector : " + str(enable_reaffectation_vector) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "enable_cor_bord : " + str(enable_cor_bord) + endC)
@@ -120,7 +120,6 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
         print(cyan + "vectorizeClassification() : " + endC + "extension_vector : " + str(extension_vector) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "save_results_intermediate : " + str(save_results_intermediate) + endC)
         print(cyan + "vectorizeClassification() : " + endC + "overwrite : " + str(overwrite) + endC)
-
 
     # Constantes
     CODAGE = 'uint16'
@@ -289,7 +288,7 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
             if debug >=2:
                 print(cyan + "vectorizeClassification() : " + bold + green + "ETAPE 5/9 : Debut du re-decoupage du resultat de vectorisation\n" + endC)
 
-            cutVectorAll(boundaries_vector, vector_segmented_merged, vector_segmented_merged_cuted, format_vector)
+            cutVectorAll(boundaries_vector, vector_segmented_merged, vector_segmented_merged_cuted, format_vector, overwrite)
 
             print(cyan + "vectorizeClassification() : " + bold + green + "ETAPE 5/9 : Fin du re-decoupage du resultat de vectorisation\n" + endC)
 
@@ -333,7 +332,7 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
             print(cyan + "vectorizeClassification() : " + bold + green + "ETAPE 8/9 : Debut de la fusion des polygones adjacents de meme valeurs " + endC)
 
             # Transformation des multi-polygones en polygones simples
-            multigeometries2geometries(vector_segmented_merged_cuted_cor, vector_segmented_merged_cuted_mpoly, [name_column], format_vector=format_vector)
+            multigeometries2geometries(vector_segmented_merged_cuted_cor, vector_segmented_merged_cuted_mpoly, [name_column], input_geom_type='MULTIPOLYGON', format_vector=format_vector)
 
             # Fusion des polygones voisins
             fusionNeighbourGeometryBySameValue(vector_segmented_merged_cuted_mpoly, vector_segmented_merged_cuted_dissolved, name_column, format_vector)
@@ -351,7 +350,7 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
         if debug >= 3:
             print(cyan + "vectorizeClassification() : " + endC + "ETAPE 9/9 : Renommage de %s en %s " %(vector_segmented_merged_cuted_dissolved,vector_output) + endC)
 
-        renameVectorFile(vector_segmented_merged_cuted_dissolved, vector_output)
+        renameVectorFile(vector_segmented_merged_cuted_dissolved, vector_output, format_vector)
         print(cyan + "vectorizeClassification() : " + bold + green + "ETAPE 9/9 : Fin du renommage pour %s M2" %(umc)+ endC)
 
         # Suppression des fichiers
@@ -393,7 +392,7 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
         if os.path.isfile(image_raster_mask) :
             removeFile(image_raster_mask)
         if os.path.isfile(vector_boundaries_mask) :
-            removeVectorFile(vector_boundaries_mask)
+            removeVectorFile(vector_boundaries_mask, format_vector)
         if os.path.isfile(image_filtered_range) :
             removeFile(image_filtered_range)
         if os.path.isfile(image_filtered_spat) :
@@ -412,12 +411,13 @@ def vectorizeClassification(image_input, vector_output, name_column, umc_list, t
 ###########################################################################################################################################
 # FONCTION vectorizeGrassClassification                                                                                                   #
 ###########################################################################################################################################
-def vectorizeGrassClassification(image_input, vector_output, name_column, umc_list, enable_reaffectation_raster, enable_vectorization, enable_boundaries, boundaries_vector, method_smoothing, enable_dissolve, path_time_log, expression="(im1b1==11000?400:(im1b1==12200?100:(im1b1==21000?300:(im1b1==22000?200:im1b1))))", format_vector='ESRI Shapefile',  extension_raster=".tif", extension_vector=".shp", save_results_intermediate=False, overwrite=True) :
+def vectorizeGrassClassification(boundaries_vector, image_input, vector_output, name_column, umc_list, enable_reaffectation_raster, enable_vectorization, enable_boundaries, method_smoothing, enable_dissolve, path_time_log, expression="(im1b1==11000?400:(im1b1==12200?100:(im1b1==21000?300:(im1b1==22000?200:im1b1))))", format_vector='ESRI Shapefile',  extension_raster=".tif", extension_vector=".shp", save_results_intermediate=False, overwrite=True) :
     """
     # ROLE:
     #     fonction de vectorisation des valeurs de classification par GRASS
     #
     # ENTREES DE LA FONCTION :
+    #    boundaries_vector : vecteur de découpe
     #    image_input : fichier image raster de la classification à vectoriser
     #    vector_output : fichier vecteur résultat de la vectorisation de la classification
     #    name_column : nom de la colonne du fichier shape contenant l'information de classification
@@ -426,7 +426,6 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
     #    enable_reaffectation_raster : activation de la réaffectation du raster
     #    enable_vectorization : activation de la vectorisation
     #    enable_boundaries : activation du decoupage
-    #    boundaries_vector : vecteur de découpe
     #    method_smoothing : méthode de lissage (douglas,hermite ou chaiken)
     #    enable_dissolve : activation de la fusion des polygones voisin
     #    path_time_log : le fichier de log de sortie
@@ -448,6 +447,7 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
     timeLine(path_time_log, starting_event)
 
     if debug >= 3:
+        print(cyan + "vectorizeGrassClassification() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "image_input : " + str(image_input) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "vector_output : " + str(vector_output) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "name_column : " + str(name_column) + endC)
@@ -455,7 +455,6 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
         print(cyan + "vectorizeGrassClassification() : " + endC + "enable_reaffectation_raster : " + str(enable_reaffectation_raster) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "enable_vectorization : " + str(enable_vectorization) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "enable_boundaries : " + str(enable_boundaries) + endC)
-        print(cyan + "vectorizeGrassClassification() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "method_smoothing : " + str(method_smoothing) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "enable_dissolve : " + str(enable_dissolve) + endC)
         print(cyan + "vectorizeGrassClassification() : " + endC + "path_time_log : " + str(path_time_log) + endC)
@@ -556,8 +555,7 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
             elif method_smoothing=="chaiken":
                 is_smooth[2]=uml_label
             else:
-                print(cyan + "vectorizeGrassClassification() : " + bold + yellow + "ETAPE 1/4 : la methode de lissage Grass est mal specifiée. Par défaut : douglas." + endC)
-                is_smooth[0]=uml_label
+                print(cyan + "vectorizeGrassClassification() : " + bold + yellow + "ETAPE 1/4 : la methode de lissage Grass n'est pas demander." + endC)
 
 
             if debug >=2:
@@ -577,11 +575,9 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
 
         # ETAPE 2 : DECOUPAGE DU VECTEUR AU REGARD DE L'EMPRISE S'IL N'Y A PAS DE CORRECTION TOPOLOGIQUE
         if enable_boundaries :
-
             if debug >=2:
                 print(cyan + "vectorizeGrassClassification() : " + bold + green + "ETAPE 2/4 : Debut du re-decoupage du resultat de vectorisation\n" + endC)
-
-            cutVectorAll(boundaries_vector, vector_vectorised, vector_vectorised_cuted, format_vector)
+            cutVectorAll(boundaries_vector, vector_vectorised, vector_vectorised_cuted, format_vector, overwrite)
             print(cyan + "vectorizeGrassClassification() : " + bold + green + "ETAPE 2/4 : Fin du re-decoupage du resultat de vectorisation\n" + endC)
 
         else :
@@ -593,7 +589,7 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
             print(cyan + "vectorizeGrassClassification() : " + bold + green + "ETAPE 3/4 : Debut de la fusion des polygones adjacents de meme valeurs " + endC)
 
             # Transformation des multi-polygones en polygones simples
-            multigeometries2geometries(vector_vectorised_cuted, vector_vectorised_cuted_mpoly, [name_column], format_vector=format_vector)
+            multigeometries2geometries(vector_vectorised_cuted, vector_vectorised_cuted_mpoly, [name_column],  input_geom_type='MULTIPOLYGON', format_vector=format_vector)
 
             # Fusion des polygones voisins
             fusionNeighbourGeometryBySameValue(vector_vectorised_cuted_mpoly, vector_vectorised_cuted_dissolved, name_column, format_vector)
@@ -610,7 +606,7 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
         # Renommage pour correspondre au nom de fichier de sortie demandé
         if debug >= 3:
             print(cyan + "vectorizeGrassClassification() : " + endC + "ETAPE 4/4 : Renommage de %s en %s " %(vector_vectorised_cuted_dissolved,vector_output) + endC)
-        renameVectorFile(vector_vectorised_cuted_dissolved, vector_output)
+        renameVectorFile(vector_vectorised_cuted_dissolved, vector_output, format_vector)
         print(cyan + "vectorizeGrassClassification() : " + bold + green + "ETAPE 4/4 : Fin du renommage pour %s M2" %(umc)+ endC)
 
         # Suppression des fichiers
@@ -651,15 +647,15 @@ def vectorizeGrassClassification(image_input, vector_output, name_column, umc_li
 ###########################################################################################################################################
 # FONCTION topologicalCorrection()                                                                                                        #
 ###########################################################################################################################################
-def topologicalCorrection(vector_output, enable_boundaries, boundaries_vector, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log, format_vector, save_results_intermediate=False, overwrite=True) :
+def topologicalCorrection(boundaries_vector, vector_output, enable_boundaries, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log, format_vector, save_results_intermediate=False, overwrite=True) :
     """
     # ROLE:
     #     Verifier et corrige des vecteurs resultats de classifications OCS en traitement sous postgis
     #
     # ENTREES DE LA FONCTION :
+    #     boundaries_vector : vecteur de découpe
     #     vector_output: le vecteur de sortie à corriger
     #     enable_boundaries : activation du découpage
-    #     boundaries_vector : vecteur de découpe
     #     epsg : EPSG code de projection
     #     project_encoding : encodage des fichiers d'entrés
     #     server_postgis : nom du serveur postgis
@@ -688,9 +684,9 @@ def topologicalCorrection(vector_output, enable_boundaries, boundaries_vector, e
 
     if debug >= 2:
         print(bold + green + "topologicalCorrection() : Variables dans la fonction" + endC)
+        print(cyan + "topologicalCorrection() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "topologicalCorrection() : " + endC + "vector_output : " + str(vector_output) + endC)
         print(cyan + "topologicalCorrection() : " + endC + "enable_boundaries : " + str(enable_boundaries) + endC)
-        print(cyan + "topologicalCorrection() : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "topologicalCorrection() : " + endC + "epsg : " + str(epsg) + endC)
         print(cyan + "topologicalCorrection() : " + endC + "project_encoding : " + str(project_encoding) + endC)
         print(cyan + "topologicalCorrection() : " + endC + "server_postgis : " + str(server_postgis) + endC)
@@ -726,7 +722,7 @@ def topologicalCorrection(vector_output, enable_boundaries, boundaries_vector, e
     if enable_boundaries :
         # Découpage des polygones sur l'emprise d'étude
         # Découpe avec Postgis
-        cutPolygonesByPolygones(connection, table_correct_name, table_polygones_cutting, table_correct_name+'_cut', geom_field='geom')
+        cutPolygonesByPolygones(connection, table_correct_name, table_polygones_cutting, table_correct_name+'_cut', schema_name=schema_postgis, geom_field='geom')
         table_correct_name = table_correct_name+'_cut'
 
     # Déconnexion de la base de données, pour éviter les conflits d'accès
@@ -780,6 +776,7 @@ def main(gui=False):
                                       -umc 200 100 50 20 10 \n\
                                       -log ../D2_Par_Image/APTV_05/fichierTestLog.txt')
 
+    parser.add_argument('-boundvect', '--boundaries_vector', default="", help="Boundaries for vector cutting after the vectorisation. If no arguments, no vector cutting, else, give the complete name of the cutting shape", required=False)
     parser.add_argument('-i','--image_input',default="",help="Classification image to vectorize", type=str, required=True)
     parser.add_argument('-o','--vector_output',default="",help="Vector output result of vectorisation classification image", type=str, required=True)
     parser.add_argument('-col','--name_col', default="",help="Name of the column containing the shapefile classification of information", type=str, required=True)
@@ -794,8 +791,7 @@ def main(gui=False):
     parser.add_argument('-smalreme', '--enable_small_region_merging', action='store_false', default=True, help="Option : Activation of the merge small regions. By default : True", required=False)
     parser.add_argument('-vectoriz', '--enable_vectorization', action='store_false', default=True, help="Option : Activation vectorisation. By default : True", required=False)
     parser.add_argument('-boundari', '--enable_boundaries', action='store_false', default=False, help="Option : Activation cut out boundaries. By default : True", required=False)
-    parser.add_argument('-boundvect', '--boundaries_vector', default="", help="Boundaries for vector cutting after the vectorisation. If no arguments, no vector cutting, else, give the complete name of the cutting shape", required=False)
-    parser.add_argument('-smooth','--method_smoothing',default="douglas",help="Grass method for smoothing vector. By default : douglas. Choose : douglas, hermite, chaiken", type=str, required=False)
+    parser.add_argument('-smooth','--method_smoothing',default="",help="Grass method for smoothing vector. By default : None. Choose : douglas, hermite, chaiken", type=str, required=False)
     parser.add_argument('-reafvect', '--enable_reaffectation_vector', action='store_false', default=True, help="Option : Activation of the reallocation of vector. By default : True", required=False)
     parser.add_argument('-corbord', '--enable_corbord', action='store_true', default=False, help="Option : Activation de la correction des bords. By default : False", required=False)
     parser.add_argument('-wrongval','--l_wrong_values',default=[0,65535],nargs="+",help="Option : List of wrong values to remove in the column name_col", type=int, required=False)
@@ -817,6 +813,12 @@ def main(gui=False):
     parser.add_argument('-now','--overwrite',action='store_false',default=True,help="Overwrite files with same names. By default : True", required=False)
     parser.add_argument('-debug','--debug',default=3,help="Option : Value of level debug trace, default : 3 ",type=int, required=False)
     args = displayIHM(gui, parser)
+
+    # Vecteur de decoupe
+    if args.boundaries_vector != "":
+        boundaries_vector = args.boundaries_vector
+    else:
+        boundaries_vector = ""  # No cutting of the vectors after the vectorisation
 
     # Récupération de l'image d'entrée
     if args.image_input != None:
@@ -870,11 +872,6 @@ def main(gui=False):
 
     if args.enable_boundaries != None:
         enable_boundaries = args.enable_boundaries
-
-    if args.boundaries_vector != "":
-        boundaries_vector = args.boundaries_vector
-    else:
-        boundaries_vector = ""  # No cutting of the vectors after the vectorisation
 
     if args.method_smoothing != None:
         method_smoothing = args.method_smoothing
@@ -958,6 +955,7 @@ def main(gui=False):
     # Affichage des arguments récupérés
     if debug >= 3:
         print(bold + green + "Variables dans le parser" + endC)
+        print(cyan + "Vectorization : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "Vectorization : " + endC + "image_input : " + str(image_input) + endC)
         print(cyan + "Vectorization : " + endC + "vector_output : " + str(vector_output) + endC)
         print(cyan + "Vectorization : " + endC + "name_col : " + str(name_column) + endC)
@@ -972,7 +970,6 @@ def main(gui=False):
         print(cyan + "Vectorization : " + endC + "enable_small_region_merging : " + str(enable_small_region_merging) + endC)
         print(cyan + "Vectorization : " + endC + "enable_vectorization : " + str(enable_vectorization) + endC)
         print(cyan + "Vectorization : " + endC + "enable_boundaries : " + str(enable_boundaries) + endC)
-        print(cyan + "Vectorization : " + endC + "boundaries_vector : " + str(boundaries_vector) + endC)
         print(cyan + "Vectorization : " + endC + "method_smoothing : " + str(method_smoothing) + endC)
         print(cyan + "Vectorization : " + endC + "enable_dissolve : " + str(enable_dissolve) + endC)
         print(cyan + "Vectorization : " + endC + "enable_reaffectation_vector : " + str(enable_reaffectation_vector) + endC)
@@ -1003,15 +1000,14 @@ def main(gui=False):
     # EXECUTION DE LA FONCTION
     if is_grass :
         # Traitement image à vectoriser par outil GRASS
-        vectorizeGrassClassification(image_input, vector_output, name_column, umc_list, enable_reaffectation_raster, enable_vectorization, enable_boundaries and not correction_sql, boundaries_vector, method_smoothing, enable_dissolve, path_time_log, expression, format_vector, extension_raster, extension_vector, save_results_intermediate, overwrite)
+        vectorizeGrassClassification(boundaries_vector, image_input, vector_output, name_column, umc_list, enable_reaffectation_raster, enable_vectorization, enable_boundaries and not correction_sql, method_smoothing, enable_dissolve, path_time_log, expression, format_vector, extension_raster, extension_vector, save_results_intermediate, overwrite)
     else :
         # Traitement image à vectoriser par outil OTB
-        vectorizeClassification(image_input, vector_output, name_column, umc_list, tilesize, enable_reaffectation_raster, enable_meanshift_filtering, enable_segmentation, enable_small_region_merging, enable_vectorization, enable_boundaries and not correction_sql, boundaries_vector, enable_dissolve, enable_reaffectation_vector, enable_corbord, wrongval_list, path_time_log, expression, ram_otb, format_vector, extension_raster, extension_vector, save_results_intermediate, overwrite)
+        vectorizeClassification(boundaries_vector, image_input, vector_output, name_column, umc_list, tilesize, enable_reaffectation_raster, enable_meanshift_filtering, enable_segmentation, enable_small_region_merging, enable_vectorization, enable_boundaries and not correction_sql, enable_dissolve, enable_reaffectation_vector, enable_corbord, wrongval_list, path_time_log, expression, ram_otb, format_vector, extension_raster, extension_vector, save_results_intermediate, overwrite)
 
     # POST TRAITEMENT TOPOLOGIQUE ET DECOUPAGE SQL
     if correction_sql :
-        topologicalCorrection(vector_output, enable_boundaries, boundaries_vector, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log, format_vector, save_results_intermediate, overwrite)
-
+        topologicalCorrection(boundaries_vector, vector_output, enable_boundaries, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log, format_vector, save_results_intermediate, overwrite)
 
 # ================================================
 

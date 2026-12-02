@@ -118,7 +118,7 @@ def filterImageMajority(image_input, filtered_image_output, filter_mode, radius,
                 command += " -ram %d" %(ram_otb)
         else :
             # Par gdal_sieve
-            command = "gdal_sieve.py -st %d -8 %s %s" %(umc_pixels,image_input,filtered_image_output)
+            command = "gdal_sieve.py -st %d -8 -nomask -of GTiff %s %s" %(umc_pixels,image_input,filtered_image_output)
 
         if debug >= 3:
             print(command)

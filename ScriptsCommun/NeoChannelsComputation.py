@@ -37,7 +37,7 @@ correction erreur syntax dans la variable "eta"(bandmath) necessaire au calcul d
 """
 
 from __future__ import print_function
-import os, sys, glob ,string, math, argparse, shutil, time, platform, ast
+import os, sys, glob ,re, string, math, argparse, shutil, time, platform, ast
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC,displayIHM
 from Lib_log import timeLine
 from Lib_file import removeFile
@@ -51,18 +51,30 @@ debug = 3
 sys.dont_write_bytecode = True
 
 # Les sorties de la fonction OTB otbcli_HaralickTextureExtraction a changé à partir de la version 7.x??? de l'OTB
-pythonpath = os.environ["PYTHONPATH"]
-print ("Identifier la version d'OTB : ")
-pythonpath_list = pythonpath.split(os.sep)
-otb_info = ""
-for info in pythonpath_list :
-    if info.find("OTB") > -1:
-        otb_info = info.split("-")[1]
-        break
-print (otb_info)
-if int(otb_info.split(".")[0]) >= 7 :
+if debug >= 3:
+    print("Identifier la version d'OTB :")
+
+otb_install_dir = os.environ.get("OTB_INSTALL_DIR", "")
+
+match = re.search(
+    r"OTB[-_]?(\d+(?:\.\d+)+)",
+    os.path.basename(otb_install_dir)
+)
+
+otb_info = match.group(1) if match else ""
+
+if not otb_info:
+    raise RuntimeError(
+        "Impossible de détecter la version OTB. "
+        "Vérifiez la variable OTB_INSTALL_DIR."
+    )
+
+if debug >= 4:
+    print("Version OTB détectée :", otb_info)
+
+if int(otb_info.split(".")[0]) >= 7:
     IS_VERSION_UPPER_OTB_7_0 = True
-else :
+else:
     IS_VERSION_UPPER_OTB_7_0 = False
 
 ###########################################################################################################################################
