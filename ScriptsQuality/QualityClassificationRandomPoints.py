@@ -277,7 +277,7 @@ def estimateQualityClassification(image_input, vector_cut_input, vector_sample_i
     else :
         # Le fichier de points d'analyses existe
         is_sample_file = True
-        cutVectorAll(vector_study, vector_sample_input, vector_sample_temp, format_vector)
+        cutVectorAll(vector_study, vector_sample_input, vector_sample_temp, format_vector, overwrite)
         if input_ref_col != "":
             points_coordinates_dico = readVectorFilePoints(vector_sample_temp, [input_ref_col], format_vector)
         else:
@@ -346,7 +346,7 @@ def estimateQualityClassification(image_input, vector_cut_input, vector_sample_i
         createPointsFromCoordList(attribute_dico, points_random_value_dico, vector_output_temp, epsg, format_vector)
 
     # Découpage du fichier de points d'echantillons
-    cutVectorAll(vector_study, vector_output_temp, vector_output, format_vector)
+    cutVectorAll(vector_study, vector_output_temp, vector_output, format_vector, overwrite)
 
     # ETAPE 5 : SUPPRESIONS FICHIERS INTERMEDIAIRES INUTILES
 
@@ -576,7 +576,7 @@ def estimateQualityClassification_byClass(image_input, vector_cut_input, vector_
     else :
         # Le fichier de points d'analyses existe
         is_sample_file = True
-        cutVectorAll(vector_study, vector_sample_input, vector_sample_temp, format_vector)
+        cutVectorAll(vector_study, vector_sample_input, vector_sample_temp, format_vector, overwrite)
         if input_ref_col != "":
             points_coordinates_dico = readVectorFilePoints(vector_sample_temp, [input_ref_col], format_vector)
         else:
@@ -645,7 +645,7 @@ def estimateQualityClassification_byClass(image_input, vector_cut_input, vector_
         createPointsFromCoordList(attribute_dico, points_random_value_dico, vector_output_temp, epsg, format_vector)
 
     # Découpage du fichier de points d'echantillons
-    cutVectorAll(vector_study, vector_output_temp, vector_output, format_vector)
+    cutVectorAll(vector_study, vector_output_temp, vector_output, format_vector, overwrite)
 
     # ETAPE 5 : SUPPRESIONS FICHIERS INTERMEDIAIRES INUTILES
 

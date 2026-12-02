@@ -250,7 +250,7 @@ def estimateQualityMns(image_input, vector_cut_input, vector_sample_input_list, 
         #               LECTURE DES COORDONNES D'ECHANTILLONS DURECTEMENT DANS LE FICHIER VECTEUR POINTS
 
         # Liste coordonnées des points au format matrice image brute
-        cutVectorAll(vector_study, vector_sample_points_input, vector_sample_temp, format_vector)
+        cutVectorAll(vector_study, vector_sample_points_input, vector_sample_temp, format_vector, overwrite)
         points_coordinates_dico = readVectorFilePoints(vector_sample_temp, format_vector)
 
     # ETAPE 4 : PREPARATION DU VECTEUR DE POINTS
@@ -354,7 +354,7 @@ def estimateQualityMns(image_input, vector_cut_input, vector_sample_input_list, 
 
     # Suppression des points en bord de zone d'étude
     bufferVector(vector_study, vector_study_clean, ERODE_EDGE_POINTS, "", 1.0, 10, format_vector)
-    cutVectorAll(vector_study_clean, vector_output_temp, vector_output, True, format_vector)
+    cutVectorAll(vector_study_clean, vector_output_temp, vector_output, format_vector, overwrite)
 
     # ETAPE 7 : TRANSFORMATION DU FICHIER .DBF EN .CSV
     dbf_file = repertory_output + os.sep + base_name + EXT_DBF

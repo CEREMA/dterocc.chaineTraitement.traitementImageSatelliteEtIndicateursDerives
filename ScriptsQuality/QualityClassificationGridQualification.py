@@ -193,7 +193,7 @@ def comparareClassificationToReferenceGrid(image_input, vector_cut_input, vector
         nb_polygon = (ligne * colonne) + 1
 
         # Découper la grille avec le shape zone d'étude
-        cutVectorAll(vector_study, vector_grid_temp, vector_grid_output, format_vector)
+        cutVectorAll(vector_study, vector_grid_temp, vector_grid_output, format_vector, overwrite)
 
     # ETAPE 4 : CALCUL DE L'INDICATEUR DE QUALITE POUR CHAQUE CASE DE LA GRILLE
 
