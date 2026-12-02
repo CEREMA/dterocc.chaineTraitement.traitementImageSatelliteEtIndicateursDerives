@@ -222,7 +222,7 @@ def vectorsPreparation(emprise_file, classif_input, grid_input, built_input_list
                 raise NameError (cyan + "vectorsPreparation : " + bold + red  + "Attention problème lors du filtrage des BD vecteurs l'expression SQL %s est incorrecte" %(expression) + endC)
 
             # Découpage des routes d'entrée à l'emprise de la zone d'étude
-            cutVectorAll(emprise_file, roads_select, roads_output, overwrite, format_vector)
+            cutVectorAll(emprise_file, roads_select, roads_output, format_vector, overwrite)
 
             # Ajout d'un champ ID
             addNewFieldVector(roads_output, field_name, field_type, 0, None, None, format_vector)

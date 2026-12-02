@@ -5,6 +5,12 @@
 # Copyright (©) CEREMA/DTerOCC/DT/OSECC  All rights reserved.                                                                               #
 #############################################################################################################################################
 
+#############################################################################################################################################
+#                                                                                                                                           #
+# SCRIPT QUI ETABLIT UNE CLASSIFICATION LCZ À PARTIR DE DIVERS INDICATEURS (METHODE SATLCZ)                                                 #
+#                                                                                                                                           #
+#############################################################################################################################################
+
 """
 Nom de l'objet : ClassificationLczOperational.py
 Description :
@@ -38,7 +44,7 @@ debug = 3
 ########################################################################
 # FONCTION classificationLczSql()                                      #
 ########################################################################
-def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_field='id', epsg=2154, format_vector='ESRI Shapefile', postgis_ip_host='localhost', postgis_num_port=5432, postgis_user_name='postgres', postgis_password='postgres', postgis_database_name='lcz_db', postgis_schema_name='public', postgis_encoding='UTF-8', path_time_log='', save_results_intermediate=False, overwrite=True):
+def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_field="id", epsg=2154, format_vector="ESRI Shapefile", postgis_ip_host="localhost", postgis_num_port=5432, postgis_user_name="postgres", postgis_password="postgres", postgis_database_name="lcz_db", postgis_schema_name="public", postgis_encoding="UTF-8", path_time_log="", save_results_intermediate=False, overwrite=True):
     """
     # ROLE :
     #     établie une classification LCZ via SQL, en utilisant la méthode dite opérationnelle
@@ -48,16 +54,16 @@ def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_fi
     #     input_hre : fichier de l'indicateur HRE (entrée vecteur)
     #     input_ocs : fichier des indicateurs OCS (entrée vecteur)
     #     output_lcz : fichier de cartographie LCZ (sortie vecteur)
-    #     id_field : champ ID du fichier de découpage morphologique. Par défaut : 'id'
+    #     id_field : champ ID du fichier de découpage morphologique. Par défaut : id
     #     epsg : code epsg du système de projection. Par défaut : 2154
-    #     format_vector : format des fichiers vecteur. Par défaut : 'ESRI Shapefile'
-    #     postgis_ip_host : nom du serveur PostGIS. Par défaut : 'localhost'
+    #     format_vector : format des fichiers vecteur. Par défaut : ESRI Shapefile
+    #     postgis_ip_host : nom du serveur PostGIS. Par défaut : localhost
     #     postgis_num_port : numéro de port du serveur PostGIS. Par défaut : 5432
-    #     postgis_user_name : nom d'utilisateur PostGIS. Par défaut : 'postgres'
-    #     postgis_password : mot de passe de l'utilisateur PostGIS. Par défaut : 'postgres'
-    #     postgis_database_name : nom de la base PostGIS. Par défaut : 'lcz_db'
-    #     postgis_schema_name : nom du schéma dans la base PostGIS. Par défaut : 'public'
-    #     postgis_encoding : l'encodage des fichiers pour l'import de vecteurs dans PostGIS. Par défaut : 'UTF-8'
+    #     postgis_user_name : nom d'utilisateur PostGIS. Par défaut : postgres
+    #     postgis_password : mot de passe de l'utilisateur PostGIS. Par défaut : postgres
+    #     postgis_database_name : nom de la base PostGIS. Par défaut : lcz_db
+    #     postgis_schema_name : nom du schéma dans la base PostGIS. Par défaut : public
+    #     postgis_encoding : l'encodage des fichiers pour l'import de vecteurs dans PostGIS. Par défaut : UTF-8
     #     path_time_log : fichier log de sortie, par défaut vide
     #     save_results_intermediate : fichiers temporaires conservés, par défaut = False
     #     overwrite : écrase si un fichier existant a le même nom qu'un fichier de sortie, par défaut = True
@@ -67,7 +73,7 @@ def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_fi
     """
 
     if debug >= 3:
-        print('\n' + bold + green + "Classification LCZ via SQL - Variables dans la fonction :" + endC)
+        print(bold + green + "Classification LCZ via SQL - Variables dans la fonction :" + endC)
         print(cyan + "    classificationLczSql() : " + endC + "input_division : " + str(input_division) + endC)
         print(cyan + "    classificationLczSql() : " + endC + "input_hre : " + str(input_hre) + endC)
         print(cyan + "    classificationLczSql() : " + endC + "input_ocs : " + str(input_ocs) + endC)
@@ -84,44 +90,47 @@ def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_fi
         print(cyan + "    classificationLczSql() : " + endC + "postgis_encoding : " + str(postgis_encoding) + endC)
         print(cyan + "    classificationLczSql() : " + endC + "path_time_log : " + str(path_time_log) + endC)
         print(cyan + "    classificationLczSql() : " + endC + "save_results_intermediate : " + str(save_results_intermediate) + endC)
-        print(cyan + "    classificationLczSql() : " + endC + "overwrite : " + str(overwrite) + endC + '\n')
+        print(cyan + "    classificationLczSql() : " + endC + "overwrite : " + str(overwrite) + endC)
 
     # Définition des constantes
     LCZ_BUILT_LIMIT = 10
     LOW_OCS_LIMIT = 50
-    SUFFIX_TEMP = '_temp'
+    LCZ_URBAN_VALUE = "urban"
+    LCZ_NATURAL_VALUE = "natural"
+    LCZ_LOW_LC_VALUE = "low_lc"
+    SUFFIX_TEMP = "_temp"
 
     # Mise à jour du log
     starting_event = "classificationLczSql() : Début du traitement : "
     timeLine(path_time_log, starting_event)
 
-    print(cyan + "classificationLczSql() : " + bold + green + "DEBUT DES TRAITEMENTS" + endC + '\n')
+    print(cyan + "classificationLczSql() : " + bold + green + "DEBUT DES TRAITEMENTS" + endC)
 
     # Définition des variables
-    hre_field = 'mean_h'
-    are_field = 'mean_a'
-    bur_field = 'built'
-    ror_field = 'mineral'
-    bsr_field = 'baresoil'
-    war_field = 'water'
-    ver_field = 'veget'
-    vhr_field = 'veg_h_rate'
-    lcz_field = 'lcz'
-    lcz_int_field = 'lcz_int'
-    div_table = 'i_div'
-    hre_table = 'i_hre'
-    ocs_table = 'i_ocs'
-    lcz_table = 'o_lcz'
+    in_hre_field, out_hre_field = "mean_h", "hre"
+    in_are_field, out_are_field = "mean_a", "are"
+    in_bur_field, out_bur_field = "built", "bur"
+    in_ror_field, out_ror_field = "mineral", "ror"
+    in_bsr_field, out_bsr_field = "baresoil", "bsr"
+    in_war_field, out_war_field = "water", "war"
+    in_ver_field, out_ver_field = "veget", "ver"
+    in_vhr_field, out_vhr_field = "veg_h_rate", "vhr"
+    lcz_field, lcz_int_field = "lcz", "lcz_int"
+    geom_field = "geom"
+    div_table = "i_div"
+    hre_table = "i_hre"
+    ocs_table = "i_ocs"
+    lcz_table = "o_lcz"
 
     # Nettoyage des traitements précédents
     if overwrite:
         if debug >= 3:
-            print(cyan + "classificationLczSql() : " + endC + "Nettoyage des traitements précédents." + endC + '\n')
+            print(cyan + "classificationLczSql() : " + endC + "Nettoyage des traitements précédents." + endC)
         removeVectorFile(output_lcz)
         dropDatabase(postgis_database_name, user_name=postgis_user_name, password=postgis_password, ip_host=postgis_ip_host, num_port=postgis_num_port, schema_name=postgis_schema_name)
     else:
         if os.path.exists(output_lcz):
-            print(cyan + "classificationLczSql() : " + bold + yellow + "Le fichier de sortie existe déjà et ne sera pas regénéré." + endC + '\n')
+            print(cyan + "classificationLczSql() : " + bold + yellow + "Le fichier de sortie existe déjà et ne sera pas regénéré." + endC)
             raise
         pass
 
@@ -133,47 +142,47 @@ def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_fi
     ocs_table = importVectorByOgr2ogr(postgis_database_name, input_ocs, ocs_table, user_name=postgis_user_name, password=postgis_password, ip_host=postgis_ip_host, num_port=postgis_num_port, schema_name=postgis_schema_name, epsg=epsg, codage=postgis_encoding)
     connection = openConnection(postgis_database_name, user_name=postgis_user_name, password=postgis_password, ip_host=postgis_ip_host, num_port=postgis_num_port, schema_name=postgis_schema_name)
 
-    query = "DROP TABLE IF EXISTS %s;\n" % lcz_table
-    query += "CREATE TABLE %s AS\n" % lcz_table
-    query += "    SELECT d.%s AS %s, h.%s AS hre, h.%s AS are, o.%s AS bur, o.%s AS ror, o.%s AS bsr, o.%s AS war, o.%s AS ver, o.%s AS vhr, d.geom AS geom\n" % (id_field, id_field, hre_field, are_field, bur_field, ror_field, bsr_field, war_field, ver_field, vhr_field)
-    query += "    FROM %s AS d, %s AS h, %s AS o\n" % (div_table, hre_table, ocs_table)
-    query += "    WHERE d.%s = h.%s AND d.%s = o.%s;\n" % (id_field, id_field, id_field, id_field)
+    query = f"DROP TABLE IF EXISTS {lcz_table};\n"
+    query += f"CREATE TABLE {lcz_table} AS\n"
+    query += f"    SELECT d.{id_field} AS {id_field}, h.{in_hre_field} AS {out_hre_field}, h.{in_are_field} AS {out_are_field}, o.{in_bur_field} AS {out_bur_field}, o.{in_ror_field} AS {out_ror_field}, o.{in_bsr_field} AS {out_bsr_field}, o.{in_war_field} AS {out_war_field}, o.{in_ver_field} AS {out_ver_field}, o.{in_vhr_field} AS {out_vhr_field}, d.{geom_field} AS {geom_field}\n"
+    query += f"    FROM {div_table} AS d, {hre_table} AS h, {ocs_table} AS o\n"
+    query += f"    WHERE d.{id_field} = h.{id_field} AND d.{id_field} = o.{id_field};\n"
 
-    query += "ALTER TABLE %s ADD COLUMN %s VARCHAR(8);\n" % (lcz_table, lcz_field)
-    query += "ALTER TABLE %s ADD COLUMN %s SMALLINT;\n" % (lcz_table, lcz_int_field)
-    query += "UPDATE %s SET %s = 'urban' WHERE bur > %s;\n" % (lcz_table, lcz_field, LCZ_BUILT_LIMIT)
-    query += "UPDATE %s SET %s = 'natural' WHERE bur <= %s;\n" % (lcz_table, lcz_field, LCZ_BUILT_LIMIT)
-    query += "UPDATE %s SET %s = 'low_ocs' WHERE %s = 'natural' AND (bur + ror + bsr + war + ver) <= %s;\n" % (lcz_table, lcz_field, lcz_field, LOW_OCS_LIMIT)
+    query += f"ALTER TABLE {lcz_table} ADD COLUMN {lcz_field} VARCHAR(8);\n"
+    query += f"ALTER TABLE {lcz_table} ADD COLUMN {lcz_int_field} SMALLINT;\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '{LCZ_URBAN_VALUE}' WHERE {out_bur_field} > {LCZ_BUILT_LIMIT};\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '{LCZ_NATURAL_VALUE}' WHERE {out_bur_field} <= {LCZ_BUILT_LIMIT};\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '{LCZ_LOW_LC_VALUE}' WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND ({out_bur_field} + {out_ror_field} + {out_bsr_field} + {out_war_field} + {out_ver_field}) <= {LOW_OCS_LIMIT};\n"
 
-    query += "UPDATE %s SET %s = '7', %s = 7 WHERE %s = 'urban' AND (bur > 60) AND (bsr > (ror + war + ver));\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '8', %s = 8 WHERE %s = 'urban' AND (hre <= 21) AND ((bur + ror) > 40) AND (are > 700);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '9', %s = 9 WHERE %s = 'urban' AND (bur <= 20) AND (hre <= 9);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '6', %s = 6 WHERE %s = 'urban' AND (hre <= 9);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '5', %s = 5 WHERE %s = 'urban' AND (hre > 9 AND hre <= 30);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '4', %s = 4 WHERE %s = 'urban' AND (hre > 30);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '3', %s = 3 WHERE %s = '6' AND (bur > 40) AND ((bur + ror) > 70);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '2', %s = 2 WHERE %s = '5' AND (bur > 40) AND ((bur + ror) > 70);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = '1', %s = 1 WHERE %s = '4' AND (bur > 40) AND ((bur + ror) > 70);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '7', {lcz_int_field} = 7 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} <= 9) AND ({out_bur_field} > 60) AND ({out_bsr_field} > ({out_ror_field} + {out_war_field} + {out_ver_field}));\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '8', {lcz_int_field} = 8 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} <= 21) AND ({out_are_field} > 700) AND (({out_bur_field} + {out_ror_field}) > 40);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '9', {lcz_int_field} = 9 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} <= 9) AND ({out_bur_field} <= 20);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '6', {lcz_int_field} = 6 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} <= 9);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '5', {lcz_int_field} = 5 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} > 9 AND {out_hre_field} <= 30);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '4', {lcz_int_field} = 4 WHERE {lcz_field} = '{LCZ_URBAN_VALUE}' AND ({out_hre_field} > 30);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '3', {lcz_int_field} = 3 WHERE {lcz_field} = '6' AND ({out_bur_field} > 40) AND (({out_bur_field} + {out_ror_field}) > 70);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '2', {lcz_int_field} = 2 WHERE {lcz_field} = '5' AND ({out_bur_field} > 40) AND (({out_bur_field} + {out_ror_field}) > 70);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = '1', {lcz_int_field} = 1 WHERE {lcz_field} = '4' AND ({out_bur_field} > 40) AND (({out_bur_field} + {out_ror_field}) > 70);\n"
 
-    query += "UPDATE %s SET %s = 'A', %s = 11 WHERE %s = 'natural' AND ((ver >= ror) AND (ver >= bsr) AND (ver >= war)) AND (vhr > 50);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'B', %s = 12 WHERE %s = 'natural' AND ((ver >= ror) AND (ver >= bsr) AND (ver >= war)) AND (vhr > 25 AND vhr <= 50);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'C', %s = 13 WHERE %s = 'natural' AND ((ver >= ror) AND (ver >= bsr) AND (ver >= war)) AND (vhr > 10 AND vhr <= 25);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'D', %s = 14 WHERE %s = 'natural' AND ((ver >= ror) AND (ver >= bsr) AND (ver >= war)) AND (vhr <= 10);\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'E', %s = 15 WHERE %s = 'natural' AND ((ror >= bsr) AND (ror >= war) AND (ror >= ver));\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'F', %s = 16 WHERE %s = 'natural' AND ((bsr >= ror) AND (bsr >= war) AND (bsr >= ver));\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
-    query += "UPDATE %s SET %s = 'G', %s = 17 WHERE %s = 'natural' AND ((war >= ror) AND (war >= bsr) AND (war >= ver));\n" % (lcz_table, lcz_field, lcz_int_field, lcz_field)
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'A', {lcz_int_field} = 11 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_ver_field} >= {out_ror_field}) AND ({out_ver_field} >= {out_bsr_field}) AND ({out_ver_field} >= {out_war_field})) AND ({out_vhr_field} > 50);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'B', {lcz_int_field} = 12 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_ver_field} >= {out_ror_field}) AND ({out_ver_field} >= {out_bsr_field}) AND ({out_ver_field} >= {out_war_field})) AND ({out_vhr_field} > 25 AND {out_vhr_field} <= 50);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'C', {lcz_int_field} = 13 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_ver_field} >= {out_ror_field}) AND ({out_ver_field} >= {out_bsr_field}) AND ({out_ver_field} >= {out_war_field})) AND ({out_vhr_field} > 10 AND {out_vhr_field} <= 25);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'D', {lcz_int_field} = 14 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_ver_field} >= {out_ror_field}) AND ({out_ver_field} >= {out_bsr_field}) AND ({out_ver_field} >= {out_war_field})) AND ({out_vhr_field} <= 10);\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'E', {lcz_int_field} = 15 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_ror_field} >= {out_bsr_field}) AND ({out_ror_field} >= {out_war_field}) AND ({out_ror_field} >= {out_ver_field}));\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'F', {lcz_int_field} = 16 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_bsr_field} >= {out_ror_field}) AND ({out_bsr_field} >= {out_war_field}) AND ({out_bsr_field} >= {out_ver_field}));\n"
+    query += f"UPDATE {lcz_table} SET {lcz_field} = 'G', {lcz_int_field} = 17 WHERE {lcz_field} = '{LCZ_NATURAL_VALUE}' AND (({out_war_field} >= {out_ror_field}) AND ({out_war_field} >= {out_bsr_field}) AND ({out_war_field} >= {out_ver_field}));\n"
 
-    query += "ALTER TABLE %s ALTER COLUMN hre TYPE NUMERIC(12,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN are TYPE NUMERIC(12,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN bur TYPE NUMERIC(6,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN ror TYPE NUMERIC(6,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN bsr TYPE NUMERIC(6,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN war TYPE NUMERIC(6,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN ver TYPE NUMERIC(6,2);\n" % lcz_table
-    query += "ALTER TABLE %s ALTER COLUMN vhr TYPE NUMERIC(6,2);\n" % lcz_table
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_hre_field} TYPE NUMERIC(12,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_are_field} TYPE NUMERIC(12,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_bur_field} TYPE NUMERIC(6,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_ror_field} TYPE NUMERIC(6,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_bsr_field} TYPE NUMERIC(6,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_war_field} TYPE NUMERIC(6,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_ver_field} TYPE NUMERIC(6,2);\n"
+    query += f"ALTER TABLE {lcz_table} ALTER COLUMN {out_vhr_field} TYPE NUMERIC(6,2);\n"
 
     if debug >= 3:
-        print('\n' + query)
+        print(query)
     executeQuery(connection, query)
 
     closeConnection(connection)
@@ -184,10 +193,10 @@ def classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_fi
     # Suppression des fichiers temporaires
     if not save_results_intermediate:
         if debug >= 3:
-            print('\n' + cyan + "classificationLczSql() : " + endC + "Suppression des fichiers temporaires." + endC + '\n')
+            print(cyan + "classificationLczSql() : " + endC + "Suppression des fichiers temporaires." + endC)
         dropDatabase(postgis_database_name, user_name=postgis_user_name, password=postgis_password, ip_host=postgis_ip_host, num_port=postgis_num_port, schema_name=postgis_schema_name)
 
-    print(cyan + "classificationLczSql() : " + bold + green + "FIN DES TRAITEMENTS" + endC + '\n')
+    print(cyan + "classificationLczSql() : " + bold + green + "FIN DES TRAITEMENTS" + endC)
 
     # Mise à jour du log
     ending_event = "classificationLczSql() : Fin du traitement : "
@@ -207,24 +216,24 @@ def main(gui=False):
                                                       -ocs /mnt/RAM_disk/LCZ/indicateurs_OCS.shp \n\
                                                       -out /mnt/RAM_disk/LCZ/classification_LCZ.shp")
 
-    parser.add_argument('-in', '--input_division', default="", type=str, required=True, help="Input morphological division vector file.")
-    parser.add_argument('-hre', '--input_hre', default="", type=str, required=True, help="Input HRE indicator vector file.")
-    parser.add_argument('-ocs', '--input_ocs', default="", type=str, required=True, help="Input OCS indicators vector file.")
-    parser.add_argument('-out', '--output_lcz', default="", type=str, required=True, help="Output LCZ classification vector file.")
-    parser.add_argument('-id', '--id_field', default="id", type=str, required=False, help="Name of the ID field in the input morphological division vector file. Default: 'id'.")
-    parser.add_argument('-epsg', '--epsg', default=2154, type=int, required=False, help="Projection of the output file. Default: 2154.")
-    parser.add_argument('-vef', '--format_vector', default="ESRI Shapefile", type=str, required=False, help="Format of vector files. Default: 'ESRI Shapefile'.")
-    parser.add_argument('-pgh', '--postgis_ip_host', default="localhost", type=str, required=False, help="PostGIS server name or IP adress. Default: 'localhost'.")
-    parser.add_argument('-pgp', '--postgis_num_port', default=5432, type=int, required=False, help="PostGIS port number. Default: '5432'.")
-    parser.add_argument('-pgu', '--postgis_user_name', default="postgres", type=str, required=False, help="PostGIS user name. Default: 'postgres'.")
-    parser.add_argument('-pgw', '--postgis_password', default="postgres", type=str, required=False, help="PostGIS user password. Default: 'postgres'.")
-    parser.add_argument('-pgd', '--postgis_database_name', default="lcz_db", type=str, required=False, help="PostGIS database name. Default: 'lcz_db'.")
-    parser.add_argument('-pgs', '--postgis_schema_name', default="public", type=str, required=False, help="PostGIS schema name. Default: 'public'.")
-    parser.add_argument('-pge', '--postgis_encoding', default="UTF-8", type=str, required=False, help="PostGIS encoding for vector import. Default: 'UTF-8'.")
-    parser.add_argument('-log', '--path_time_log', default="", type=str, required=False, help="Option: Name of log. Default, no log file.")
-    parser.add_argument('-sav', '--save_results_intermediate', action='store_true', default=False, required=False, help="Option: Save intermediate result after the process. Default, False.")
-    parser.add_argument('-now', '--overwrite', action='store_false', default=True, required=False, help="Option: Overwrite files with same names. Default, True.")
-    parser.add_argument('-debug', '--debug', default=3, type=int, required=False, help="Option: Value of level debug trace. Default, 3.")
+    parser.add_argument("-in", "--input_division", default="", type=str, required=True, help="Input morphological division vector file.")
+    parser.add_argument("-hre", "--input_hre", default="", type=str, required=True, help="Input HRE indicator vector file.")
+    parser.add_argument("-ocs", "--input_ocs", default="", type=str, required=True, help="Input OCS indicators vector file.")
+    parser.add_argument("-out", "--output_lcz", default="", type=str, required=True, help="Output LCZ classification vector file.")
+    parser.add_argument("-id", "--id_field", default="id", type=str, required=False, help="Name of the ID field in the input morphological division vector file. Default: id.")
+    parser.add_argument("-epsg", "--epsg", default=2154, type=int, required=False, help="Projection of the output file. Default: 2154.")
+    parser.add_argument("-vef", "--format_vector", default="ESRI Shapefile", type=str, required=False, help="Format of vector files. Default: ESRI Shapefile.")
+    parser.add_argument("-pgh", "--postgis_ip_host", default="localhost", type=str, required=False, help="PostGIS server name or IP adress. Default: localhost.")
+    parser.add_argument("-pgp", "--postgis_num_port", default=5432, type=int, required=False, help="PostGIS port number. Default: 5432.")
+    parser.add_argument("-pgu", "--postgis_user_name", default="postgres", type=str, required=False, help="PostGIS user name. Default: postgres.")
+    parser.add_argument("-pgw", "--postgis_password", default="postgres", type=str, required=False, help="PostGIS user password. Default: postgres.")
+    parser.add_argument("-pgd", "--postgis_database_name", default="lcz_db", type=str, required=False, help="PostGIS database name. Default: lcz_db.")
+    parser.add_argument("-pgs", "--postgis_schema_name", default="public", type=str, required=False, help="PostGIS schema name. Default: public.")
+    parser.add_argument("-pge", "--postgis_encoding", default="UTF-8", type=str, required=False, help="PostGIS encoding for vector import. Default: UTF-8.")
+    parser.add_argument("-log", "--path_time_log", default="", type=str, required=False, help="Option: Name of log. Default, no log file.")
+    parser.add_argument("-sav", "--save_results_intermediate", action="store_true", default=False, required=False, help="Option: Save intermediate result after the process. Default, False.")
+    parser.add_argument("-now", "--overwrite", action="store_false", default=True, required=False, help="Option: Overwrite files with same names. Default, True.")
+    parser.add_argument("-debug", "--debug", default=3, type=int, required=False, help="Option: Value of level debug trace. Default, 3.")
     args = displayIHM(gui, parser)
 
     # Récupération des fichiers d'entrée
@@ -286,7 +295,7 @@ def main(gui=False):
         raise NameError (cyan + "ClassificationLczOperational: " + bold + red  + "File %s already exists, and overwrite is not activated." % output_lcz + endC)
 
     if debug >= 3:
-        print('\n' + bold + green + "Classification LCZ Cerema - Variables dans le parser :" + endC)
+        print(bold + green + "Classification LCZ Cerema - Variables dans le parser :" + endC)
         print(cyan + "    ClassificationLczOperational : " + endC + "input_division : " + str(input_division) + endC)
         print(cyan + "    ClassificationLczOperational : " + endC + "input_hre : " + str(input_hre) + endC)
         print(cyan + "    ClassificationLczOperational : " + endC + "input_ocs : " + str(input_ocs) + endC)
@@ -304,7 +313,7 @@ def main(gui=False):
         print(cyan + "    ClassificationLczOperational : " + endC + "path_time_log : " + str(path_time_log) + endC)
         print(cyan + "    ClassificationLczOperational : " + endC + "save_results_intermediate : " + str(save_results_intermediate) + endC)
         print(cyan + "    ClassificationLczOperational : " + endC + "overwrite : " + str(overwrite) + endC)
-        print(cyan + "    ClassificationLczOperational : " + endC + "debug : " + str(debug) + endC + '\n')
+        print(cyan + "    ClassificationLczOperational : " + endC + "debug : " + str(debug) + endC)
 
     # Création du dossier de sortie, s'il n'existe pas
     if not os.path.isdir(os.path.dirname(output_lcz)):
@@ -313,6 +322,6 @@ def main(gui=False):
     # EXECUTION DES FONCTIONS
     classificationLczSql(input_division, input_hre, input_ocs, output_lcz, id_field, epsg, format_vector, postgis_ip_host, postgis_num_port, postgis_user_name, postgis_password, postgis_database_name, postgis_schema_name, postgis_encoding, path_time_log, save_results_intermediate, overwrite)
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main(gui=False)
 
