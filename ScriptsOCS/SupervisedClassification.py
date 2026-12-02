@@ -36,7 +36,7 @@ A Reflechir/A faire :
 """
 
 from __future__ import print_function
-import os,sys,glob,string,shutil,time,argparse
+import os,sys,glob,re,string,shutil,time,argparse
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC,displayIHM
 from Lib_log import timeLine
 from Lib_operator import getExtensionApplication
@@ -50,19 +50,31 @@ from Lib_text import appendTextFileCR
 debug = 3
 
 # Les parametres de la fonction OTB otbcli_ComputeImagesStatistics a changé à partir de la version 8.0 de l'OTB
-pythonpath = os.environ["PYTHONPATH"]
-print ("Identifier la version d'OTB : ")
-pythonpath_list = pythonpath.split(os.sep)
-otb_info = ""
-for info in pythonpath_list :
-    if info.find("OTB") > -1:
-        otb_info = info.split("-")[1]
-        break
-print (otb_info)
-if int(otb_info.split(".")[0]) >= 8 :
-    IS_VERSION_UPPER_OTB_8_0 = True
-else :
-    IS_VERSION_UPPER_OTB_8_0 = False
+if debug >= 3:
+    print("Identifier la version d'OTB :")
+
+otb_install_dir = os.environ.get("OTB_INSTALL_DIR", "")
+
+match = re.search(
+    r"OTB[-_]?(\d+(?:\.\d+)+)",
+    os.path.basename(otb_install_dir)
+)
+
+otb_info = match.group(1) if match else ""
+
+if not otb_info:
+    raise RuntimeError(
+        "Impossible de détecter la version OTB. "
+        "Vérifiez la variable OTB_INSTALL_DIR."
+    )
+
+if debug >= 4:
+    print("Version OTB détectée :", otb_info)
+
+if int(otb_info.split(".")[0]) >= 7:
+    IS_VERSION_UPPER_OTB_7_0 = True
+else:
+    IS_VERSION_UPPER_OTB_7_0 = False
 
 ###########################################################################################################################################
 # STRUCTURE StructRFParameter                                                                                                             #
@@ -695,7 +707,7 @@ def main(gui=False):
     #if (vector_input == None or vector_input == "") and (sample_input == None or sample_input == ""):
     #    raise NameError(cyan + "SupervisedClassification : " + bold + red + "Parameters 'vector_input' is emply and 'sample_input' is emply" + endC)
 
-    if (sample_input != "") and (sample_emply_input != ""):
+    if (sample_input != "" and sample_input != None) and (sample_emply_input != "" and sample_emply_input != None):
         print(cyan + "SupervisedClassification : " + bold + yellow + "WARNING Parameters 'sample_input' is not emply and 'sample_emply_input' is not emply => sample_input not used!!! " + endC)
 
     # Récupération des images de classificassion et de confiance de sortie

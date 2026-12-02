@@ -5,6 +5,12 @@
 # Copyright (©) CEREMA/DTerOCC/DT/OSECC  All rights reserved.                                                                               #
 #############################################################################################################################################
 
+#############################################################################################################################################
+#                                                                                                                                           #
+# SCRIPT QUI GÉNÈRE UN RASTER D'OCCUPATION DU SOL À PARTIR DE DONNEES VECTEURS                                                              #
+#                                                                                                                                           #
+#############################################################################################################################################
+
 """
 Nom de l'objet : GenerateOcsWithVectors.py
 Description :
@@ -41,7 +47,7 @@ debug = 3
 ########################################################################
 # FONCTION vectorsListToOcs()                                          #
 ########################################################################
-def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_raster, codage_raster='uint8', epsg=2154, no_data_value=0, format_raster='GTiff', format_vector='ESRI Shapefile', extension_raster='.tif', extension_vector='.shp', path_time_log='', save_results_intermediate=False, overwrite=True):
+def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_raster, codage_raster="uint8", epsg=2154, no_data_value=0, format_raster="GTiff", format_vector="ESRI Shapefile", extension_raster=".tif", extension_vector=".shp", path_time_log="", save_results_intermediate=False, overwrite=True):
     """
     # ROLE :
     #     transforme une liste de vecteurs en classification OCS raster
@@ -54,10 +60,10 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
     #     codage_raster : encodage du raster de sortie. Par défaut : uint8 [uint8/uint16/int16/uint32/int32/float/double/cint16/cint32/cfloat/cdouble]
     #     epsg : code epsg du système de projection. Par défaut : 2154
     #     no_data_value : valeur NoData des pixels des fichiers raster. Par défaut : 0
-    #     format_raster : format des fichiers raster. Par défaut : 'GTiff'
-    #     format_vector : format des fichiers vecteur. Par défaut : 'ESRI Shapefile'
-    #     extension_raster : extension des fichiers raster. Par défaut : '.tif'
-    #     extension_vector : extension des fichiers vecteur. Par défaut : '.shp'
+    #     format_raster : format des fichiers raster. Par défaut : GTiff
+    #     format_vector : format des fichiers vecteur. Par défaut : ESRI Shapefile
+    #     extension_raster : extension des fichiers raster. Par défaut : .tif
+    #     extension_vector : extension des fichiers vecteur. Par défaut : .shp
     #     path_time_log : fichier log de sortie, par défaut vide
     #     save_results_intermediate : fichiers temporaires conservés, par défaut = False
     #     overwrite : écrase si un fichier existant a le même nom qu'un fichier de sortie, par défaut = True
@@ -67,7 +73,7 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
     """
 
     if debug >= 3:
-        print('\n' + bold + green + "OCS raster à partir d'une liste de vecteurs - Variables dans la fonction :" + endC)
+        print(bold + green + "OCS raster à partir d'une liste de vecteurs - Variables dans la fonction :" + endC)
         print(cyan + "    vectorsListToOcs() : " + endC + "input_text : " + str(input_text) + endC)
         print(cyan + "    vectorsListToOcs() : " + endC + "output_raster : " + str(output_raster) + endC)
         print(cyan + "    vectorsListToOcs() : " + endC + "footprint_vector : " + str(footprint_vector) + endC)
@@ -81,22 +87,22 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
         print(cyan + "    vectorsListToOcs() : " + endC + "extension_vector : " + str(extension_vector) + endC)
         print(cyan + "    vectorsListToOcs() : " + endC + "path_time_log : " + str(path_time_log) + endC)
         print(cyan + "    vectorsListToOcs() : " + endC + "save_results_intermediate : " + str(save_results_intermediate) + endC)
-        print(cyan + "    vectorsListToOcs() : " + endC + "overwrite : " + str(overwrite) + endC + '\n')
+        print(cyan + "    vectorsListToOcs() : " + endC + "overwrite : " + str(overwrite) + endC)
 
     # Définition des constantes
-    SUFFIX_TEMP = '_temp'
-    SUFFIX_CUT = '_cut'
-    SUFFIX_FILTER = '_filter'
-    SUFFIX_BUFFER = '_buffer'
-    TEXT_SEPARATOR = ':'
+    SUFFIX_TEMP = "_temp"
+    SUFFIX_CUT = "_cut"
+    SUFFIX_FILTER = "_filter"
+    SUFFIX_BUFFER = "_buffer"
+    TEXT_SEPARATOR = ":"
 
     # Mise à jour du log
     starting_event = "vectorsListToOcs() : Début du traitement : "
     timeLine(path_time_log, starting_event)
 
-    print(cyan + "vectorsListToOcs() : " + bold + green + "DEBUT DES TRAITEMENTS" + endC + '\n')
+    print(cyan + "vectorsListToOcs() : " + bold + green + "DEBUT DES TRAITEMENTS" + endC)
 
-    # Définition des variables 'basename'
+    # Définition des variables "basename"
     output_raster_basename = os.path.basename(os.path.splitext(output_raster)[0])
     output_raster_dirname = os.path.dirname(output_raster)
 
@@ -107,7 +113,7 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
     # Nettoyage des traitements précédents
     if overwrite:
         if debug >= 3:
-            print(cyan + "vectorsListToOcs() : " + endC + "Nettoyage des traitements précédents." + '\n')
+            print(cyan + "vectorsListToOcs() : " + endC + "Nettoyage des traitements précédents.")
         removeFile(output_raster)
         cleanTempData(temp_directory)
     else:
@@ -124,14 +130,14 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
     if round(xmin_fpt,4) < round(xmin_ref,4) or round(xmax_fpt,4) > round(xmax_ref,4) or round(ymin_fpt,4) < round(ymin_ref,4) or round(ymax_fpt,4) > round(ymax_ref,4) :
         print(cyan + "vectorsListToOcs() : " + bold + red + "xmin_fpt, xmax_fpt, ymin_fpt, ymax_fpt" + endC, xmin_fpt, xmax_fpt, ymin_fpt, ymax_fpt, file = sys.stderr)
         print(cyan + "vectorsListToOcs() : " + bold + red + "xmin_ref, xmax_ref, ymin_ref, ymax_ref" + endC, xmin_ref, xmax_ref, ymin_ref, ymax_ref, file = sys.stderr)
-        raise NameError(cyan + "vectorsListToOcs() : " + bold + red + "The extend of the footprint vector (%s) is greater than the reference raster (%s)." % (footprint_vector, reference_raster) + endC)
+        raise NameError(cyan + "vectorsListToOcs() : " + bold + red + f"The extend of the footprint vector ({footprint_vector}) is greater than the reference raster ({reference_raster})." + endC)
 
     # Récupération des traitements à faire dans le fichier texte d'entrée
     text_list = readTextFileBySeparator(input_text, TEXT_SEPARATOR)
 
     ####################################################################
 
-    print(cyan + "vectorsListToOcs() : " + bold + green + "Début de la génération de l'OCS raster à partir de vecteurs." + endC + '\n')
+    print(cyan + "vectorsListToOcs() : " + bold + green + "Début de la génération de l'OCS raster à partir de vecteurs." + endC)
 
     # Boucle sur les traitements à réaliser
     for text in text_list:
@@ -139,7 +145,7 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
         class_label = int(text[0])
         vector_file = text[1]
         if debug >= 3:
-            print(cyan + "vectorsListToOcs() : " + endC + bold + "Génération %s/%s : " % (idx, len(text_list)) + endC + "traitement du fichier %s (label %s)." % (vector_file, str(class_label)) + '\n')
+            print(cyan + "vectorsListToOcs() : " + endC + bold + f"Génération {idx}/{len(text_list)} : " + endC + f"traitement du fichier {vector_file} (label {str(class_label)}).")
 
         # Gestion des noms des fichiers temporaires
         vector_file_basename = os.path.basename(os.path.splitext(vector_file)[0])
@@ -158,24 +164,24 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
         except ValueError:
             buffer_len = text[3]
         except Exception:
-            buffer_len = ''
+            buffer_len = ""
         try:
             sql_filter = text[4]
         except Exception:
-            sql_filter = ''
+            sql_filter = ""
 
         # Découpage à l'emprise de la zone d'étude
-        if make_cut.lower() == 'true':
+        if make_cut.lower() == "true":
             if debug >= 3:
-                print(cyan + "vectorsListToOcs() : " + endC + "Découpage à l'emprise de la zone d'étude." + '\n')
-            cutVectorAll(footprint_vector, vector_file, vector_file_cut, overwrite=overwrite, format_vector=format_vector)
+                print(cyan + "vectorsListToOcs() : " + endC + "Découpage à l'emprise de la zone d'étude.")
+            cutVectorAll(footprint_vector, vector_file, vector_file_cut, format_vector=format_vector, overwrite=overwrite)
         else:
             vector_file_cut = vector_file
 
         # Filtrage SQL (facultatif)
-        if sql_filter != '':
+        if sql_filter != "":
             if debug >= 3:
-                print(cyan + "vectorsListToOcs() : " + endC + "Application du filtrage SQL : %s." % sql_filter + '\n')
+                print(cyan + "vectorsListToOcs() : " + endC + f"Application du filtrage SQL : {sql_filter}.")
             attr_names_list = getAttributeNameList(vector_file_cut, format_vector=format_vector)
             column = "'"
             for attr_name in attr_names_list :
@@ -187,11 +193,11 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
             vector_file_filter = vector_file_cut
 
         # Application d'un tampon (facultatif)
-        if buffer_len != '' and buffer_len != 0:
+        if buffer_len != "" and buffer_len != 0:
             if debug >= 3:
-                print(cyan + "vectorsListToOcs() : " + endC + "Application d'un buffer : %s." % buffer_len + '\n')
+                print(cyan + "vectorsListToOcs() : " + endC + f"Application d'un buffer : {buffer_len}.")
             if type(buffer_len) is float:
-                bufferVector(vector_file_filter, vector_file_buffer, buffer_len, col_name_buf = '', fact_buf=1.0, quadsecs=10, format_vector=format_vector)
+                bufferVector(vector_file_filter, vector_file_buffer, buffer_len, col_name_buf = "", fact_buf=1.0, quadsecs=10, format_vector=format_vector)
             else:
                 bufferVector(vector_file_filter, vector_file_buffer, 0, col_name_buf = buffer_len, fact_buf=1.0, quadsecs=10, format_vector=format_vector)
         else:
@@ -199,32 +205,32 @@ def vectorsListToOcs(input_text, output_raster, footprint_vector, reference_rast
 
         # Rastérisation du vecteur préparé
         if debug >= 3:
-            print(cyan + "vectorsListToOcs() : " + endC + "Rastérisation du vecteur préparé." + '\n')
+            print(cyan + "vectorsListToOcs() : " + endC + "Rastérisation du vecteur préparé.")
         rasterizeBinaryVector(vector_file_buffer, reference_raster, vector_file_raster, label=class_label, codage=codage_raster)
 
         # Ajout de l'information dans le raster de sortie
         if debug >= 3:
-            print(cyan + "vectorsListToOcs() : " + endC + "Ajout de l'information dans le raster de sortie." + '\n')
+            print(cyan + "vectorsListToOcs() : " + endC + "Ajout de l'information dans le raster de sortie.")
         if idx == 1:
             shutil.copy(vector_file_raster, output_raster)
         else:
             removeFile(temp_raster)
             shutil.copy(output_raster, temp_raster)
             removeFile(output_raster)
-            expression = "im1b1!=%s ? im1b1 : im2b1" % no_data_value
+            expression = f"im1b1!={no_data_value} ? im1b1 : im2b1"
             rasterCalculator([temp_raster, vector_file_raster], output_raster, expression, codage=codage_raster)
 
-    print(cyan + "vectorsListToOcs() : " + bold + green + "Fin de la génération de l'OCS raster à partir de vecteurs." + endC + '\n')
+    print(cyan + "vectorsListToOcs() : " + bold + green + "Fin de la génération de l'OCS raster à partir de vecteurs." + endC)
 
     ####################################################################
 
     # Suppression des fichiers temporaires
     if not save_results_intermediate:
         if debug >= 3:
-            print(cyan + "vectorsListToOcs() : " + endC + "Suppression des fichiers temporaires." + '\n')
+            print(cyan + "vectorsListToOcs() : " + endC + "Suppression des fichiers temporaires.")
         deleteDir(temp_directory)
 
-    print(cyan + "vectorsListToOcs() : " + bold + green + "FIN DES TRAITEMENTS" + endC + '\n')
+    print(cyan + "vectorsListToOcs() : " + bold + green + "FIN DES TRAITEMENTS" + endC)
 
     # Mise à jour du log
     ending_event = "vectorsListToOcs() : Fin du traitement : "
@@ -244,28 +250,28 @@ def main(gui=False):
                                                 -fpt /mnt/RAM_disk/study_area.shp \n\
                                                 -ref /mnt/RAM_disk/reference_image.tif")
 
-    parser.add_argument('-in', '--input_text', default="", type=str, required=True, help="Input text file: contains vectors list to treat.")
-    parser.add_argument('-out', '--output_raster', default="", type=str, required=True, help="Output raster file: soil occupation from vectors.")
-    parser.add_argument('-fpt', '--footprint_vector', default="", type=str, required=True, help="Footprint vector file: delimits the study area.")
-    parser.add_argument('-ref', '--reference_raster', default="", type=str, required=True, help="Reference raster file: for vectors rasterization.")
-    parser.add_argument('-cod', '--codage_raster', default="uint8", type=str, required=False, help="Data type of the output raster file. Default: 'uint8' [uint8/uint16/int16/uint32/int32/float/double/cint16/cint32/cfloat/cdouble].")
-    parser.add_argument('-epsg', '--epsg', default=2154, type=int, required=False, help="Projection of the output file. Default: 2154.")
-    parser.add_argument('-ndv', '--no_data_value', default=0, type=int, required=False, help="Value of the NoData pixel. Default: 0.")
-    parser.add_argument('-raf', '--format_raster', default="GTiff", type=str, required=False, help="Format of raster file. Default: 'GTiff'.")
-    parser.add_argument('-vef', '--format_vector', default="ESRI Shapefile", type=str, required=False, help="Format of vector file. Default: 'ESRI Shapefile'.")
-    parser.add_argument('-rae', '--extension_raster', default=".tif", type=str, required=False, help="Extension file for raster file. Default: '.tif'.")
-    parser.add_argument('-vee', '--extension_vector', default=".shp", type=str, required=False, help="Extension file for vector file. Default: '.shp'.")
-    parser.add_argument('-log', '--path_time_log', default="", type=str, required=False, help="Option: Name of log. Default, no log file.")
-    parser.add_argument('-sav', '--save_results_intermediate', action='store_true', default=False, required=False, help="Option: Save intermediate result after the process. Default, False.")
-    parser.add_argument('-now', '--overwrite', action='store_false', default=True, required=False, help="Option: Overwrite files with same names. Default, True.")
-    parser.add_argument('-debug', '--debug', default=3, type=int, required=False, help="Option: Value of level debug trace. Default, 3.")
+    parser.add_argument("-in", "--input_text", default="", type=str, required=True, help="Input text file: contains vectors list to treat.")
+    parser.add_argument("-out", "--output_raster", default="", type=str, required=True, help="Output raster file: soil occupation from vectors.")
+    parser.add_argument("-fpt", "--footprint_vector", default="", type=str, required=True, help="Footprint vector file: delimits the study area.")
+    parser.add_argument("-ref", "--reference_raster", default="", type=str, required=True, help="Reference raster file: for vectors rasterization.")
+    parser.add_argument("-cod", "--codage_raster", default="uint8", type=str, required=False, help="Data type of the output raster file. Default: uint8 [uint8/uint16/int16/uint32/int32/float/double/cint16/cint32/cfloat/cdouble].")
+    parser.add_argument("-epsg", "--epsg", default=2154, type=int, required=False, help="Projection of the output file. Default: 2154.")
+    parser.add_argument("-ndv", "--no_data_value", default=0, type=int, required=False, help="Value of the NoData pixel. Default: 0.")
+    parser.add_argument("-raf", "--format_raster", default="GTiff", type=str, required=False, help="Format of raster file. Default: GTiff.")
+    parser.add_argument("-vef", "--format_vector", default="ESRI Shapefile", type=str, required=False, help="Format of vector file. Default: ESRI Shapefile.")
+    parser.add_argument("-rae", "--extension_raster", default=".tif", type=str, required=False, help="Extension file for raster file. Default: .tif.")
+    parser.add_argument("-vee", "--extension_vector", default=".shp", type=str, required=False, help="Extension file for vector file. Default: .shp.")
+    parser.add_argument("-log", "--path_time_log", default="", type=str, required=False, help="Option: Name of log. Default, no log file.")
+    parser.add_argument("-sav", "--save_results_intermediate", action="store_true", default=False, required=False, help="Option: Save intermediate result after the process. Default, False.")
+    parser.add_argument("-now", "--overwrite", action="store_false", default=True, required=False, help="Option: Overwrite files with same names. Default, True.")
+    parser.add_argument("-debug", "--debug", default=3, type=int, required=False, help="Option: Value of level debug trace. Default, 3.")
     args = displayIHM(gui, parser)
 
     # Récupération du fichier texte d'entrée
     if args.input_text != None:
         input_text = args.input_text
         if not os.path.isfile(input_text):
-            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + "File %s not exists (input_text)." % input_text + endC)
+            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + f"File {input_text} not exists (input_text)." + endC)
 
     # Récupération du fichier raster de sortie
     if args.output_raster != None:
@@ -275,13 +281,13 @@ def main(gui=False):
     if args.footprint_vector != None:
         footprint_vector = args.footprint_vector
         if not os.path.isfile(footprint_vector):
-            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + "File %s not exists (footprint_vector)." % footprint_vector + endC)
+            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + f"File {footprint_vector} not exists (footprint_vector)." + endC)
 
     # Récupération du fichier raster de référence
     if args.reference_raster != None:
         reference_raster = args.reference_raster
         if not os.path.isfile(reference_raster):
-            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + "File %s not exists (reference_raster)." % reference_raster + endC)
+            raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + f"File {reference_raster} not exists (reference_raster)." + endC)
 
     # Récupération du codage du raster de sortie
     if args.codage_raster != None:
@@ -313,10 +319,10 @@ def main(gui=False):
         debug = args.debug
 
     if os.path.isfile(output_raster) and not overwrite:
-        raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + "File %s already exists, and overwrite is not activated." % output_raster + endC)
+        raise NameError (cyan + "GenerateOcsWithVectors: " + bold + red  + f"File {output_raster} already exists, and overwrite is not activated." + endC)
 
     if debug >= 3:
-        print('\n' + bold + green + "Génération OCS raster à partir de vecteurs - Variables dans le parser :" + endC)
+        print(bold + green + "Génération OCS raster à partir de vecteurs - Variables dans le parser :" + endC)
         print(cyan + "    GenerateOcsWithVectors : " + endC + "input_text : " + str(input_text) + endC)
         print(cyan + "    GenerateOcsWithVectors : " + endC + "output_raster : " + str(output_raster) + endC)
         print(cyan + "    GenerateOcsWithVectors : " + endC + "footprint_vector : " + str(footprint_vector) + endC)
@@ -331,7 +337,7 @@ def main(gui=False):
         print(cyan + "    GenerateOcsWithVectors : " + endC + "path_time_log : " + str(path_time_log) + endC)
         print(cyan + "    GenerateOcsWithVectors : " + endC + "save_results_intermediate : " + str(save_results_intermediate) + endC)
         print(cyan + "    GenerateOcsWithVectors : " + endC + "overwrite : " + str(overwrite) + endC)
-        print(cyan + "    GenerateOcsWithVectors : " + endC + "debug : " + str(debug) + endC + '\n')
+        print(cyan + "    GenerateOcsWithVectors : " + endC + "debug : " + str(debug) + endC)
 
     # Création du dossier de sortie, s'il n'existe pas
     if not os.path.isdir(os.path.dirname(output_raster)):
@@ -340,6 +346,6 @@ def main(gui=False):
     # EXECUTION DES FONCTIONS
     vectorsListToOcs(input_text, output_raster, footprint_vector, reference_raster, codage_raster, epsg, no_data_value, format_raster, format_vector, extension_raster, extension_vector, path_time_log, save_results_intermediate, overwrite)
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main(gui=False)
 

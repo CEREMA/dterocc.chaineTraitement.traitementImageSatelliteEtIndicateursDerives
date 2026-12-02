@@ -980,7 +980,7 @@ def cleanMergeVectors_ogr(polygon_macro_input_list, vector_cleaned_output, table
                 polygon_bufferized = polygon_simplified
 
             # Transformation des multi-polygones en simple polygones
-            multigeometries2geometries(polygon_bufferized, polygon_bufferized_poly, [name_column], format_vector)
+            multigeometries2geometries(polygon_bufferized, polygon_bufferized_poly, [name_column], 'MULTIPOLYGON', format_vector)
 
             # nettoyage des petites surfaces
             size_area_by_class_dico = cleanMiniAreaPolygons(polygon_bufferized_poly, polygon_bufferized_cleaned, minimal_area, name_column, format_vector)
