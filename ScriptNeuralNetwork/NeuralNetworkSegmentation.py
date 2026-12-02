@@ -49,6 +49,7 @@ from Lib_vector import simplifyVector, createGridVector, splitVector
 from QualityIndicatorComputation import computeConfusionMatrix
 from Lib_raster import createVectorMask, getNodataValueImage, getGeometryImage, getProjectionImage, updateReferenceProjection, cutImageByVector, getPixelWidthXYImage, countPixelsOfValue, cutImageByGrid
 from Lib_text import appendTextFileCR
+from Lib_file import removeFile
 
 ##### Import pour le modèle #####
 import tensorflow as tf
@@ -78,12 +79,8 @@ from skimage import img_as_ubyte
 from tqdm import tqdm
 
 # Fixe des seed pour la reproductibilite
-seed = 42
-os.environ['PYTHONHASHSEED']=str(seed)
-os.environ['KERAS_BACKEND'] = 'tensorflow'
-keras.utils.set_random_seed(seed)
-np.random.seed(seed)
-random.seed(seed)
+SEED = 42
+
 # os.environ['TF_XLA_FLAGS'] = '--tf_xla_enable_xla_devices=false'
 # os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
 # Gestion de la memoire gpu
@@ -136,12 +133,13 @@ class DataGenerator(keras.utils.Sequence):
         augmentation (bool): Si True, applique l'augmentation aux données d'entrainement.
         aug_factor (int) : Nombre d'imagettes modifiées générées par imagettes + l'originale.
         n_classes (int): Nombre de classes.
+        classes_augment_dico (dico{int:float}): Dictionaire contenant la liste des classes necessitant une augmentation et leur pourcentage minimal dans le masque pour être pris en compte
         data_type (str): Type de données ('train', 'valid', 'test').
         shuffle (bool, optional): Si True, mélange les données à chaque époque.
             Defaults to False.
         **kwargs: Arguments supplémentaires passés à la classe parent.
     """
-    def __init__(self, batch_size, tiles_paths, mask_paths, augmentation, n_classes, data_type, shuffle = False, **kwargs):
+    def __init__(self, batch_size, tiles_paths, mask_paths, augmentation, n_classes, classes_augment_dico, data_type, shuffle = False, **kwargs):
         super().__init__(**kwargs)
 
         self.batch_size = batch_size
@@ -150,6 +148,7 @@ class DataGenerator(keras.utils.Sequence):
         self.augmentation = augmentation
         self.aug_factor = 4
         self.n_classes = n_classes
+        self.classes_augment_dico = classes_augment_dico
         self.data_type = data_type
         self.shuffle = shuffle
 
@@ -181,11 +180,9 @@ class DataGenerator(keras.utils.Sequence):
         """
         Redéfinition de la fonction __len__ . Retourne le nombre de batch par epoch
         """
-        if self.augmentation :
-            return (len(self.tiles_paths) * self.aug_factor) // self.batch_size + 1
-        else :
-            return (len(self.tiles_paths) // self.batch_size) + 1
-
+        n = len(self.tiles_paths) * (self.aug_factor if self.augmentation and self.data_type == 'train' else 1)
+        return max(1, math.ceil(n / self.batch_size))
+        
     ###########################################################################################################################################
     # FONCTION __getitem__()                                                                                                                  #
     ###########################################################################################################################################
@@ -233,21 +230,37 @@ class DataGenerator(keras.utils.Sequence):
             masks.append(mask)
 
             # Appliquer l'augmentation si nécessaire
+            pass_augmentations = False
             if self.augmentation and self.data_type == 'train':
-                augmented_pairs = self.generate_augmentations(img, mask, self.aug_factor - 1)
-                for aug_img, aug_mask in augmented_pairs:
-                    images.append(aug_img)
-                    masks.append(aug_mask)
+
+                if not self.classes_augment_dico:
+                    pass_augmentations = True
+                else :
+                    # Valeurs présentes et nombre de pixels dans le masque
+                    mask_classes = np.argmax(mask, axis=-1)
+                    classes, counts = np.unique(mask_classes, return_counts=True)
+                    total = mask_classes.size
+                    for classe, nb_pixels in zip(classes, counts):
+                        classe = int(classe)
+                        pourcentage = 100.0 * nb_pixels / total
+                        if (classe in self.classes_augment_dico and pourcentage >= self.classes_augment_dico[classe]):
+                            pass_augmentations = True
+                            break
+
+                if pass_augmentations :
+                    augmented_pairs = self.generate_augmentations(img, mask, self.aug_factor - 1)
+                    for aug_img, aug_mask in augmented_pairs:
+                        images.append(aug_img)
+                        masks.append(aug_mask)
 
         # Limiter au batch_size exact si nécessaire (après augmentation)
         if len(images) > self.batch_size:
             images = images[:self.batch_size]
             masks = masks[:self.batch_size]
-
+        
         x = np.asarray(images, dtype=np.float32)
         y_true = np.asarray(masks, dtype=np.uint8)
-        y_grad = np.zeros((len(masks),256,256,1), dtype=np.float32)
-
+        y_grad = np.zeros((x.shape[0], x.shape[1], x.shape[2], 1), dtype=np.float32)
         return x, {'segmentation': y_true, 'gradient_map': y_grad}
 
     ###########################################################################################################################################
@@ -272,12 +285,18 @@ class DataGenerator(keras.utils.Sequence):
         if mask.shape[2] <= 1 :
             last_transform = None
 
+            if not self.classes_augment_dico:
+                transforms = ['flipv', 'fliph', 'rotation', 'channel', 'None']
+                weights    = [0.2, 0.2, 0.2, 0.3, 0.1]
+            else:
+                transforms = ['flipv', 'fliph', 'rotation', 'channel']
+                weights    = [0.25, 0.25, 0.2, 0.3]
+                
             # Génération des variantes.
             for _ in range(num_variants):
                 img_copy = image.copy()
                 mask_copy = mask.copy()
-                transforms = ['flipv', 'fliph', 'rotation', 'channel', 'None']
-                weights = [0.2, 0.2, 0.2, 0.3, 0.1]
+
                 if last_transform is not None: # impossible d'appliquer deux fois de suite la même transformation.
                     idx = transforms.index(last_transform)
                     available_transforms = transforms[:idx] + transforms[idx+1:]
@@ -323,7 +342,6 @@ class DataGenerator(keras.utils.Sequence):
                 mask_copy = tf.identity(mask).numpy()
 
                 transforms = ['flipv', 'fliph', 'rotation', 'channel', 'None']
-                weights = [0.2, 0.2, 0.2, 0.3, 0.1]
 
                 if last_transform is not None:
                     idx = transforms.index(last_transform)
@@ -403,10 +421,18 @@ class DataGenerator(keras.utils.Sequence):
             return mask.astype(np.uint8)
 
         else :
-            mask = imread(mask_name)
-            mask_onehot = tf.one_hot(mask, depth = nb_classes)
+            mask = imread(mask_name).astype(np.int64)
+            mask_onehot = np.eye(nb_classes, dtype=np.uint8)[mask]
             return mask_onehot
-
+ 
+###########################################################################################################################################
+# CLASS SqrtLayer                                                                                                                         #
+###########################################################################################################################################
+ @register_keras_serializable()
+class SqrtLayer(keras.layers.Layer):
+    def call(self, x):
+        return keras.ops.sqrt(keras.ops.maximum(x, 1e-4))   # epsilon compatible float16
+               
 ###########################################################################################################################################
 #                                                                                                                                         #
 # PARTIE RESEAU DE NEURONE                                                                                                                #
@@ -444,7 +470,7 @@ def gradient_map_block(x):
         rgb_only = x[:, :, :, :3]
         rgb_to_gray = Conv2D(1, (1, 1), use_bias=False, trainable=False, name='rgb_to_gray')
         rgb_to_gray.build(rgb_only.shape)
-        weights = np.array([0.2125, 0.7154, 0.0721]).reshape((1, 1, 3, 1))
+        weights = np.array([0.2125, 0.7154, 0.0721], dtype=np.float32).reshape((1, 1, 3, 1))
         rgb_to_gray.set_weights([weights])
 
         gray = rgb_to_gray(rgb_only)
@@ -474,8 +500,7 @@ def gradient_map_block(x):
     grad_y_squared = Multiply(name='grad_y_squared')([grad_y, grad_y])
 
     grad_sum = Add(name='grad_sum')([grad_x_squared, grad_y_squared])
-
-    gradient_norm = Lambda(sqrt_activation, name='gradient_norm')(grad_sum)
+    gradient_norm = SqrtLayer(name='gradient_norm')(grad_sum)
 
     # Normalisation.
     gradient_map = Activation('sigmoid', name='gradient_sigmoid')(gradient_norm)
@@ -589,10 +614,9 @@ def inputBlock(x, n_filters, kernel_size = 3, strides = 1):
     conv = Conv2D(n_filters, kernel_size, strides = strides, kernel_initializer="he_normal")(x)
     conv = convBlock(conv, n_filters, kernel_size,strides)
 
-
-    x_skip = Conv2D(n_filters, kernel_size = 3, strides = strides, kernel_initializer="he_normal")(x)
+    x_skip = Conv2D(n_filters, kernel_size, strides=strides, kernel_initializer="he_normal")(x))
     x_skip = BatchNormalization()(x_skip)
-
+    
     add = Add()([conv, x_skip])
 
     return add
@@ -825,28 +849,15 @@ def changeNodataInPrediction(mask, complete_background, size_grid):
     #    Le masque et la carte de confiance
     #
     """
-
-    new_mask = np.zeros((mask.shape[0], mask.shape[1], 1), dtype = np.uint8)
-    confidence_map = np.zeros((mask.shape[0], mask.shape[1], 1), dtype = np.float32)
-    nb_px_change_classif = 0
-
-    for i in range(size_grid):
-        for j in range(size_grid):
-            temp = mask[i,j]
-            new_mask[i,j] = np.argmax(temp)
-            confidence_map[i,j] = np.amax(temp)
-
-            # Dans le cas d'un OCS complete, l'option complete_background doit être activée et les pixels prédits comme background deviendront la 2ème classe la plus probable.
-            if np.argmax(temp) == 0 and complete_background:
-                temp = np.delete(temp,0)
-                new_mask[i,j] = np.argmax(temp) + 1
-                nb_px_change_classif += 1
-
-    if debug >= 5 and nb_px_change_classif != 0:
-        print(cyan + "changeNodataInPrediction() : " + endC + "nombre de pixels dont on a pris la deuxieme classe la plus probable : "+str(nb_px_change_classif))
-
-    return new_mask, confidence_map
-
+    new_mask = np.argmax(mask, axis=-1).astype(np.uint8)
+    confidence_map = np.max(mask, axis=-1).astype(np.float32)
+    if complete_background:
+        bg = new_mask == 0
+        new_mask[bg] = (np.argmax(mask[..., 1:], axis=-1) + 1)[bg]
+        if debug >= 5 and bg.any():
+            print(cyan + "changeNodataInPrediction() : " + endC + "pixels modifiés : " + str(int(bg.sum())))
+    return new_mask[..., np.newaxis], confidence_map[..., np.newaxis]
+    
 ###########################################################################################################################################
 # FONCTION savePredictedMaskAsRasterGenerator()                                                                                           #
 ###########################################################################################################################################
@@ -929,7 +940,7 @@ def savePredictedMaskAsRasterGenerator(predicted_mask, gradient_maps, filenames,
                 target_ds_confidence = None
                 band_confidence = None
 
-            save_gradient=True
+            save_gradient = gradient_maps is not None
             if save_gradient:
                 target_ds_gradient = driver.Create(output_name_gradient, width, height, 1, GDT_Float32)
                 target_ds_gradient.SetGeoTransform(geotransform)
@@ -970,7 +981,12 @@ def predictionTestGenerator(model, test_gen, filenames, prediction_dir, confiden
     #    Aucune sortie
     #
     """
-    pred_test, gradient_maps = model.predict(test_gen)
+    preds = model.predict(test_gen)
+    if isinstance(preds, (list, tuple)):
+        pred_test, gradient_maps = preds
+    else:
+        pred_test, gradient_maps = preds, None
+
     savePredictedMaskAsRasterGenerator(pred_test,gradient_maps, filenames, prediction_dir, confidence_dir, gradient_dir, pixel_size, size_grid, format_raster, save_confidence, complete_background)
 
     return
@@ -1043,7 +1059,7 @@ def assemblyImages(prediction_dir, classification_resized_dir, input_img_paths, 
     split_tile_vector_list = sorted(split_tile_vector_list)
 
     if debord != 0:
-        max_workers = int(os.cpu_count()/4)
+        max_workers = max(1, os.cpu_count() // 4)
 
         def process_imagette(vector_tile, img_path):
             try:
@@ -1203,10 +1219,8 @@ def selectTilesInThreads(vector_tiles, vector_emprise, vector_output, vector_out
     #   None
     """
     # Lecture de l'emprise
-    gdf_tiles = gpd.read_file(vector_emprise)
     gdf_emprise = gpd.read_file(vector_emprise)
-    # geom_emprise = gdf_emprise.union_all()
-    geom_emprise = gdf_emprise.unary_union
+    geom_emprise = gdf_emprise.union_all()
 
 
     xmin_emprise = geom_emprise.bounds[0]
@@ -1214,7 +1228,7 @@ def selectTilesInThreads(vector_tiles, vector_emprise, vector_output, vector_out
     with fiona.open(vector_tiles) as src:
         total_features = len(src)
     if debug >=2 :
-        print(f"{cyan}selectTiles() {endC}: il y a {total_features} polygones à trier dans le vecteur {vector_tiles}")
+        print(f"{cyan}selectTilesInThreads() {endC}: il y a {total_features} polygones à trier dans le vecteur {vector_tiles}")
 
     number_CPU = max(1, int(os.cpu_count() / 2))
     batch_size = max(1, total_features // number_CPU)
@@ -1243,7 +1257,7 @@ def selectTilesInThreads(vector_tiles, vector_emprise, vector_output, vector_out
             start_idx = i
             end_idx = min(i + batch_size, total_features)
             futures.append(executor.submit(process_batch, start_idx, end_idx))
-    # Récupérer les résultats
+        # Récupérer les résultats
         for future in concurrent.futures.as_completed(futures):
             batch_result, batch_excluded = future.result()
             if not batch_result.empty:
@@ -1258,20 +1272,23 @@ def selectTilesInThreads(vector_tiles, vector_emprise, vector_output, vector_out
         # Sauvegarder les résultats
         gdf_final.to_file(vector_output, layer="tuiles_centroid_emprise", driver=format_vector)
         if debug >= 1:
-            print(f"{cyan}selectTiles() : {endC}{len(gdf_final)} tuiles filtrées sauvegardées dans : {vector_output}")
+            print(f"{cyan}selectTilesInThreads() : {endC}{len(gdf_final)} tuiles filtrées sauvegardées dans : {vector_output}")
     else:
         if debug >= 1:
-            print(f"{cyan}selectTiles() : {endC}Aucune tuile ne correspond aux critères")
+            print(f"{cyan}selectTilesInThreads() : {endC}Aucune tuile ne correspond aux critères")
 
     if results_excluded and vector_output_excluded:
         gdf_final_excluded = pd.concat(results_excluded, ignore_index=True)
         gdf_final_excluded.set_crs(epsg=epsg, inplace=True)
         gdf_final_excluded.to_file(vector_output_excluded, layer="tuiles_hors_ROI", driver=format_vector)
         if debug >=1 :
-            print(f"{cyan}selectTiles() : {endC}{len(gdf_final_excluded)} tuiles hors emprises sauvegardées dans : {vector_output_excluded}")
+            print(f"{cyan}selectTilesInThreads() : {endC}{len(gdf_final_excluded)} tuiles hors emprises sauvegardées dans : {vector_output_excluded}")
     else :
         if debug>=1 :
-            print(f"{cyan}select_tiles(){endC}{len(pd.concat(results_excluded, ignore_index=True))} tuiles exclues (non sauvegardées)")
+            size_tuiles = 0
+            if results_excluded != [] :
+                size_tuiles = sum(len(g) for g in results_excluded)
+            print(f"{cyan}selectTilesInThreads(){endC} : {size_tuiles} tuiles exclues (non sauvegardées)")
     return
 
 ###########################################################################################################################################
@@ -1300,8 +1317,10 @@ def deleteNoDataInThreads(output_tile_paths, output_mask_paths, split_tile_vecto
     # Returns:
     #    tuple: Listes filtrées des chemins d'imagettes et de masques conservés
     """
-
+        
     # Pour ne pas refaire tout cela à chaque lancement de pretreatment
+    if not output_tile_paths:
+        return output_tile_paths, output_mask_paths, split_tile_vector_paths
     flag_dir = os.path.join(os.path.dirname(output_tile_paths[0]), "flag")
     flag_file = os.path.join(flag_dir, ".nodata_checked")
 
@@ -1348,34 +1367,22 @@ def deleteNoDataInThreads(output_tile_paths, output_mask_paths, split_tile_vecto
 
     results = {}
 
+    has_mask = len(output_mask_paths) == len(output_tile_paths)
     def process_nodata_tile(args):
+        nonlocal cpt_delete
         idx, tile_path, mask_path, band = args
-        try:
-            if not os.path.exists(tile_path) or not os.path.exists(mask_path):
-                return idx, False
-            cpt_nodata = countPixelsOfValue(tile_path, no_data_value, band)
-            if cpt_nodata >= threshold_pixels:
-                if debug >= 2:
-                    print(f"{cyan}deleteNoDataInThreads() : {bold}Deleting image: {tile_path} who has more than {percent_no_data}% of NoData on band {band}. We also delete the mask {mask_path}{endC} \n")
-
-                try:
-                    os.remove(tile_path)
-                    os.remove(mask_path)
-                    with lock:
-                        nonlocal cpt_delete
-                        cpt_delete += 1
-                        to_delete_files.append(tile_path)
-                except Exception as e:
-                    print(f"{cyan}deleteNoDataInThreads() : {bold}{red}Error during the deletion of file {str(e)}{endC}", file=sys.stderr)
-
-                return idx, False
-
-            return idx, True
-
-        except Exception as e:
-            print(f"{cyan}deleteNoDataInThreads() : {bold}{red}Erreur for {tile_path}: {str(e)}{endC}", file=sys.stderr)
-            return idx, True
-
+        if not os.path.exists(tile_path):
+            return idx, False
+        if countPixelsOfValue(tile_path, no_data_value, band) >= threshold_pixels:
+            os.remove(tile_path)
+            if mask_path and os.path.exists(mask_path):
+                os.remove(mask_path)
+            with lock:
+                cpt_delete += 1
+                to_delete_files.append(tile_path)
+            return idx, False
+        return idx, True
+    
     number_CPU = max(1, int(os.cpu_count() / 2))
 
     # Traitement pour chaque bande
@@ -1383,17 +1390,20 @@ def deleteNoDataInThreads(output_tile_paths, output_mask_paths, split_tile_vecto
         if debug >= 1:
             print(f"{cyan}deleteNoDataInThreads() : {endC}Treating band {band}/{n_bands}...")
 
-        tasks = [(idx, tile_path, mask_path, band)
-                for idx, (tile_path, mask_path) in enumerate(zip(tiles_to_process, masks_to_process))]
+        masks_iter = masks_to_process if has_mask else [None] * len(tiles_to_process)
+        tasks = [(i, t, m, band) for i, (t, m) in enumerate(zip(tiles_to_process, masks_iter))]
+        
         with concurrent.futures.ThreadPoolExecutor(max_workers=number_CPU) as executor:
             for idx, keep in executor.map(process_nodata_tile, tasks):
                 results[idx] = keep
 
         # Filtrer les tuiles et masques selon les résultats
-        tiles_to_process = [tiles_to_process[idx] for idx in range(len(tiles_to_process)) if results.get(idx, True)]
-        masks_to_process = [masks_to_process[idx] for idx in range(len(masks_to_process)) if results.get(idx, True)]
-        vects_to_process = [vects_to_process[idx] for idx in range(len(vects_to_process)) if results.get(idx, True)]
-
+        keep = [results.get(i, True) for i in range(len(tiles_to_process))]
+        tiles_to_process = [p for p, k in zip(tiles_to_process, keep) if k]
+        if has_mask:
+            masks_to_process = [p for p, k in zip(masks_to_process, keep) if k]
+        vects_to_process = [p for p, k in zip(vects_to_process, keep) if k]
+        
         # Réinitialiser les résultats pour la prochaine bande
         results.clear()
 
@@ -1507,17 +1517,18 @@ def computePreTreatment(groundtruth_path, input_raster_path, roi_vector, output_
 
     else :
         roi_vector_simplified = roi_vector
-        simplifyVector(roi_vector, roi_vector_simplified, simplify_vector_param, format_vector)
-
 
     # Si la grille de découpe n'est pas fournie, on la crée
     if grid_vector == "" :
         full_grid_temp = os.path.join(vector_temp_dir, image_name + SUFFIX_GRID_TEMP + extension_vector)
         grid_exists = os.path.isfile(full_grid_temp)
+
         if grid_exists and not overwrite:
-            if debug >= 1 :
-                print(f"{cyan}computePreTreatement() : {bold}{yellow}Vector grid {str(full_grid_temp)} already exists. We delete it\n {endC}")
-                os.remove(full_grid_temp)
+            if debug >= 1:
+                print(f"{cyan}computePreTreatment() : {bold}{yellow}Vector grid {full_grid_temp} already exists, reused{endC}")
+        else:
+            createGridVector(roi_vector_simplified, full_grid_temp, tiles_dimension, tiles_dimension, None, overwrite, epsg, format_vector)
+                
         tiles_dimension = image_dimension - (debord * pixel_size) * 2
         createGridVector(roi_vector_simplified, full_grid_temp, tiles_dimension, tiles_dimension, None, overwrite, epsg , format_vector)
     else :
@@ -1615,7 +1626,7 @@ def computePreTreatment(groundtruth_path, input_raster_path, roi_vector, output_
 ###########################################################################################################################################
 # FONCTION computeTrain()                                                                                                                 #
 ###########################################################################################################################################
-def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector, model_output, output_raster_path, grid_path, NN, neural_network_mode, size_grid, debord, augment_data, number_class, time_log_path, save_data, overwrite=True, extension_raster=".tif", extension_vector=".shp", format_raster='GTiff', format_vector='ESRI Shapefile', rand_seed=0, epsg=2154, percent_no_data=10, save_temp_files=False):
+def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector, model_output, output_raster_path, input_vector_grid_path, NN, neural_network_mode, size_grid, debord, augment_data, number_class, classes_augment_dico, time_log_path, save_data, overwrite=True, extension_raster=".tif", extension_vector=".shp", format_raster='GTiff', format_vector='ESRI Shapefile', rand_seed=0, epsg=2154, percent_no_data=10, save_temp_files=False):
 
     """
     #    Entraine un réseau de neurone grâce à un dataset de train et validation
@@ -1633,6 +1644,7 @@ def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector
     #    debord (int) : utilisé pour éviter les effets de bord. Agrandit artificiellement les imagettes
     #    augment_data (int) : booléen pour determiner si on augmente artificiellement le jeu de données par des rotations
     #    number_class (int) : nombre de classes
+    #    classes_augment_dico (dico{int:float}): Dictionaire contenant la liste des classes necessitant une augmentation et leur pourcentage minimal dans le masque pour être pris en compte
     #    time_log_path (string) : chemin du fichier de log
     #    save_data (bool) : booléen pour determiner si on conserve ou non le dossier Data
             -- Optional Args --
@@ -1653,7 +1665,8 @@ def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector
     FOLDER_HISTORY = "_History_"
     FOLDER_DATA = "_Data_"
     FOLDER_MODEL = "Model"
-    EXTENSION_NEURONAL_NETWORK = ".hdf5"
+    #EXTENSION_NEURONAL_NETWORK = ".hdf5"
+    EXTENSION_NEURONAL_NETWORK = ".keras"
 
     # Récupération d'informations
     img_size = size_grid
@@ -1715,8 +1728,8 @@ def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector
     valid_image_output = os.path.join(directory, "valid_" +model_filename)
 
     # Pretraitement pour les dataset d'entrainement et de validation
-    train_tile_paths, train_mask_paths, train_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, train_vector, train_image_output, neural_network_mode, model_path, size_grid, debord, grid_path, overwrite, percent_no_data, extension_raster, extension_vector, format_raster, format_vector, epsg, select_excluded = False)
-    valid_tile_paths, valid_mask_paths, valid_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, valid_vector, valid_image_output, neural_network_mode, model_path, size_grid, debord, grid_path, overwrite, percent_no_data,extension_raster, extension_vector, format_raster, format_vector, epsg)
+    train_tile_paths, train_mask_paths, train_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, train_vector, train_image_output, neural_network_mode, model_path, size_grid, debord, input_vector_grid_path, overwrite, percent_no_data, extension_raster, extension_vector, format_raster, format_vector, epsg, select_excluded = False)
+    valid_tile_paths, valid_mask_paths, valid_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, valid_vector, valid_image_output, neural_network_mode, model_path, size_grid, debord, input_vector_grid_path, overwrite, percent_no_data,extension_raster, extension_vector, format_raster, format_vector, epsg)
 
     if len(train_tile_paths) != len(train_mask_paths) :
         print(f"{cyan}computeTrain() : {bold}{red} Il n'y a une différence de {len(train_tile_paths) - len(train_mask_paths)} entre les tuiles et les masques pour le dataset d'entrainement {endC}\n")
@@ -1732,8 +1745,8 @@ def computeTrain(groundtruth_path, input_raster_path, train_vector, valid_vector
         timeLine(time_log_path, ending_pre_treatment_event)
 
     # Chargement des données par lots de taille batch_size avec augmentation pour le train (générateur)
-    train_gen = DataGenerator(batch_size, train_tile_paths, train_mask_paths, augment_data, n_classes, data_type = 'train', shuffle = True)
-    valid_gen = DataGenerator(batch_size, valid_tile_paths, valid_mask_paths, 0, n_classes, data_type = 'valid', shuffle = True)
+    train_gen = DataGenerator(batch_size, train_tile_paths, train_mask_paths, augment_data, n_classes, classes_augment_dico, data_type = 'train', shuffle = True)
+    valid_gen = DataGenerator(batch_size, valid_tile_paths, valid_mask_paths, False, n_classes, classes_augment_dico, data_type = 'valid', shuffle = True)
 
     # Chargement du modèle
     if model_name.lower() == "resunet":
@@ -1802,6 +1815,7 @@ def computeClassification(groundtruth_path, input_raster_path, vector_test, outp
     #    input_raster_path (string) : Chemin de l'image satellite d'entrée
     #    vector_test (string) : Vecteur délimitant la zone des données test
     #    output_raster_path (string) : chemin où stocker l'image finale classifiée
+    #    evaluation_path (string) : chemin où stocker l'image de vérité pour la zone de test
     #    split_tile_vector_paths (list) : liste des vecteurs de découpe
     #    vector_temp_dir (string) : Chemin du répertoire temporaire contenant les vecteurs
     #    data_temp_dir (string) : Chemin du répertoire temporaire contenant les imagettes
@@ -1882,7 +1896,7 @@ def computeClassification(groundtruth_path, input_raster_path, vector_test, outp
     # Prédiction à partir d'un modèle
     if debug >= 1:
         print(f"{cyan}computeClassification() : {endC}Chargement de toutes les images")
-    test_gen = DataGenerator(NN.batch, tile_paths, mask_paths, 0, number_class, data_type = 'test')
+    test_gen = DataGenerator(NN.batch, tile_paths, mask_paths, False, number_class, classes_augment_dico={}, data_type = 'test')
     if debug >= 1:
         print(f"{cyan}computeClassification() : {endC}Fin du chargement de toutes les images")
 
@@ -1915,7 +1929,7 @@ def computeClassification(groundtruth_path, input_raster_path, vector_test, outp
             if debug >= 1:
                 print(f"{cyan}computeClassification() : {endC}Test {(i+1)}/{nb_lots_utile}")
             predictionTestGenerator(model, test_gen[i], tile_paths[i*nb_mask:i*nb_mask+nb_mask], classification_dir, confidence_dir, gradient_dir, pixel_size, size_grid, format_raster, save_confidence = True, complete_background = complete_background)
-
+                
     # Mise à jour du Log
     if log_exists :
         ending_predicting_event = "Ending to predict : "
@@ -1955,61 +1969,47 @@ def computeClassification(groundtruth_path, input_raster_path, vector_test, outp
     # Mise à jour du Log
     if log_exists :
         ending_assembly_event = "Ending to assembly : "
-
+        timeLine(log_path, ending_assembly_event)
+        
     # Suppression des dossiers temporaires
-    if not save_temp_files :
-
-        if debug >= 1 :
-            print(cyan + "computeClassification() : " + endC + "Suppression des dossiers temporaires")
-        try:
-            shutil.rmtree(prediction_dir)
-            shutil.rmtree(confidence_dir)
-            shutil.rmtree(gradient_dir)
-        except Exception:
-            pass
-
-        try:
-            shutil.rmtree(vector_temp_dir)
-        except Exception:
-            pass
-
-        try:
-            shutil.rmtree(data_temp_dir)
-        except Exception:
-            pass
+    if not save_temp_files:
+        for d in (prediction_dir, vector_temp_dir, data_temp_dir):
+            shutil.rmtree(d, ignore_errors=True)
 
     # Mesures de performance et évaluation
-    evaluation_exists = os.path.exists(evaluation_path)
-    _, ext = os.path.splitext(evaluation_path)
-    if evaluation_exists and not overwrite :
-        print(f"{cyan}computeClassification(): vérité terrain déjà découpée {evaluation_exists}{endC}")
+    evaluation_exists = evaluation_path != "" and os.path.exists(evaluation_path)
+
+    if not evaluation_exists :
+        print(f"{cyan}computeClassification(): vérité terrain non fourni, la matrice de confusion est donc non généré  {endC}")
     else :
-        cutImageByVector(vector_test, evaluation_path,evaluation_path, pixel_size, pixel_size, True, no_data_value , epsg, format_raster, format_vector)
+        matrix_file = os.path.join(directory, "confusion_matrice.xml")
+        no_data_value = -1
+        base_name, ext = os.path.splitext(evaluation_path)
 
-    matrix_file = "/mnt/RAM_disk/confusion_matrice.xml"
-    no_data_value = -1
+        if ext == ".tif" :
+            evaluation_path_cut = base_name + "_cut" + ext
+            cutImageByVector(vector_test, evaluation_path, evaluation_path_cut, pixel_size, pixel_size, True, no_data_value , epsg, format_raster, format_vector)
+            computeConfusionMatrix(output_assembly_path, None, evaluation_path_cut, "", matrix_file, no_data_value, overwrite )
+            removeFile(evaluation_path_cut)
+        elif ext == ".shp":
+            computeConfusionMatrix(output_assembly_path, evaluation_path, None, "ValRef", matrix_file, no_data_value, overwrite )
 
-    if ext == ".tif" :
-        computeConfusionMatrix(output_assembly_path, None, evaluation_path, "", matrix_file, no_data_value, overwrite )
-    elif ext == ".shp":
-        computeConfusionMatrix(output_assembly_path, evaluation_path, None, "ValRef", matrix_file, no_data_value, overwrite )
-
-    if debug >=1 :
-        print(f"{cyan}computeClassification() {endC} Matrice de confusion généré ici : {matrix_file}")
+        if debug >=1 :
+            print(f"{cyan}computeClassification() {endC} Matrice de confusion généré ici : {matrix_file}")
 
     return
 
 ###########################################################################################################################################
 # FONCTION computeNeuralNetwork()                                                                                                         #
 ###########################################################################################################################################
-def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluation_path, vector_train, vector_valid, vector_test, output_raster_path, model_input, model_output, NN, use_graphic_card, id_graphic_card, neural_network_mode, augment_training, complete_background, size_grid, debord, number_class, path_time_log, extension_raster=".tif", extension_vector=".shp", format_raster='GTiff', format_vector='ESRI Shapefile', rand_seed=0, epsg=2154, percent_no_data=10, no_data_value=0, save_results_intermediate=False, overwrite=True):
+def computeNeuralNetwork(input_raster_path, groundtruth_path, input_vector_grid_path, evaluation_path, vector_train, vector_valid, vector_test, output_raster_path, model_input, model_output, NN, use_graphic_card, id_graphic_card, neural_network_mode, augment_training, complete_background, size_grid, debord, number_class, classes_augment_dico, path_time_log, extension_raster=".tif", extension_vector=".shp", format_raster='GTiff', format_vector='ESRI Shapefile', rand_seed=0, epsg=2154, percent_no_data=10, no_data_value=0, save_results_intermediate=False, overwrite=True):
     """
     #    Choix entre une simple classification ou entrainement, ou bien un enchainement des deux
     #
     # Args:
     #    input_raster_path (string) : Chemin de l'image satellite d'entrée
     #    groundtruth_path (string) : GroundTruth
-    #    grid_path (string) : grille de découpe si elle existe déjà
+    #    input_vector_grid_path (string) : grille de découpe si elle existe déjà
     #    evaluation_path (string) : Fichier de vérité pour la zone de test
     #    output_raster_path (string) : chemin où stocker l'image finale classifiée
     #    model_input (string) : nom du réseau de neurones à utiliser pour classifier
@@ -2022,6 +2022,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
     #    size_grid (int) : dimension d'une cellule de la grille de découpe de l'image satellite initiale
     #    debord (int) : utilisé pour éviter les effets de bord. Agrandit artificiellement les imagettes
     #    number_class (int) : nombre de classes
+    #    classes_augment_dico (dico{int:float}): Dictionaire contenant la liste des classes necessitant une augmentation et leur pourcentage minimal dans le masque pour être pris en compte
     #    path_time_log (string) : le fichier de log de sortie
     #    extension_raster (string) : extension de fichier des imagettes
     #    extension_vector (string) : extension de fichier des vecteurs
@@ -2038,6 +2039,13 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
     #    ANone
     #
     """
+    # Mettre a jour la seed
+    keras.utils.set_random_seed(rand_seed)
+    np.random.seed(rand_seed)
+    random.seed(rand_seed)
+    os.environ['PYTHONHASHSEED']=str(rand_seed)
+    os.environ['KERAS_BACKEND'] = 'tensorflow'
+
     # Nettoyer l'environnement si overwrite est à True
     if overwrite :
 
@@ -2086,29 +2094,33 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
             check = os.path.isfile(output_raster_path)
             if check:
                 raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "File %s already exist!" %(output_raster_path) + endC)
-                exit()
-
 
     # Configuration de l'environnement CUDA
     os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     if use_graphic_card :
         # Activation GPU spécifique
+
         os.environ["CUDA_VISIBLE_DEVICES"] = str(id_graphic_card)
+        # Lister les GPUs visibles
         physical_devices = tf.config.list_physical_devices('GPU')
+
         if physical_devices :
+
             tf.config.experimental.set_memory_growth(physical_devices[0], True)
-            print(f"Using GPU {id_graphic_card}: {physical_devices}")
+            print(f"{cyan}computeNeuralNetwork() : {endC} Using GPU {id_graphic_card}: {physical_devices}")
         else :
-            print(f"GPU {id_graphic_card} not found. Falling back to CPU")
+            print(f"{cyan}computeNeuralNetwork() : {endC} GPU {id_graphic_card} not found. Falling back to CPU")
+
     else:
-        #utilisation du CPU
+        # Forcer l'utilisation du CPU
+        print(f"{cyan}computeNeuralNetwork() : {endC} Using CPU")
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
     if debug >=1:
         if use_graphic_card:
-            print(f"GPU activated : GPU {id_graphic_card}")
+            print(f"{cyan}computeNeuralNetwork() : {endC} GPU activated : GPU {id_graphic_card}")
         else:
-            print("GPU desactivated, using CPU")
+            print(f"{cyan}computeNeuralNetwork() : {endC} GPU desactivated, using CPU")
 
 
     # Gestion du taux d'information affiché pour l'early stopping et le reduce learning rate en fonction de debug
@@ -2148,7 +2160,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
             timeLine(path_time_log, starting_event)
 
          # Classification
-         computeClassification(groundtruth_path, input_raster_path, vector_test, output_raster_path, evaluation_path, split_tile_vector_list, vect_temp_dir, data_temp_dir, model_input, NN, neural_network_mode, size_grid, debord, number_class, complete_background, path_time_log, grid_path, overwrite, extension_raster, extension_vector, format_raster, format_vector, epsg, no_data_value, percent_no_data, save_results_intermediate)
+         computeClassification(groundtruth_path, input_raster_path, vector_test, output_raster_path, evaluation_path, split_tile_vector_list, vect_temp_dir, data_temp_dir, model_input, NN, neural_network_mode, size_grid, debord, number_class, complete_background, path_time_log, input_vector_grid_path, overwrite, extension_raster, extension_vector, format_raster, format_vector, epsg, no_data_value, percent_no_data, save_results_intermediate)
 
          # Mise à jour du Log
          if check_log :
@@ -2173,7 +2185,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
          save_data = True
 
          # Entrainement
-         model_path_temp, split_tile_vector_list, vect_temp_dir, data_temp_dir = computeTrain(groundtruth_path, input_raster_path,vector_train, vector_valid, model_output, output_raster_path, grid_path, NN, neural_network_mode, size_grid, debord, augment_training, number_class, path_time_log, save_data, overwrite, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, save_results_intermediate)
+         model_path_temp, split_tile_vector_list, vect_temp_dir, data_temp_dir = computeTrain(groundtruth_path, input_raster_path, vector_train, vector_valid, model_output, output_raster_path, input_vector_grid_path, NN, neural_network_mode, size_grid, debord, augment_training, number_class, classes_augment_dico, path_time_log, save_data, overwrite, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, save_results_intermediate)
 
          if debug >=1:
             print(cyan + "computeNeuralNetwork() : " + endC + "Fin de l'entrainement du réseau de neurones")
@@ -2185,7 +2197,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
             timeLine(path_time_log, ending_training_starting_classification_event)
 
          # Classification
-         computeClassification(groundtruth_path, input_raster_path, vector_test, output_raster_path, evaluation_path, split_tile_vector_list, vect_temp_dir, data_temp_dir, model_path_temp, NN, neural_network_mode, size_grid, debord, number_class, complete_background, path_time_log, grid_path, overwrite, extension_raster, extension_vector, format_raster, format_vector, epsg, no_data_value, percent_no_data, save_results_intermediate)
+         computeClassification(groundtruth_path, input_raster_path, vector_test, output_raster_path, evaluation_path, split_tile_vector_list, vect_temp_dir, data_temp_dir, model_path_temp, NN, neural_network_mode, size_grid, debord, number_class, complete_background, path_time_log, input_vector_grid_path, overwrite, extension_raster, extension_vector, format_raster, format_vector, epsg, no_data_value, percent_no_data, save_results_intermediate)
 
          # Mise à jour du Log
          if check_log :
@@ -2193,11 +2205,11 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
             timeLine(path_time_log, ending_event)
 
          # Dans ce cas là s'il n'y a pas model_output de renseigné et qu'on ne save pas, on supprime le modèle entrainé
-         if not save_results_intermediate :
-            try:
-                os.remove(model_path_temp)
-            except Exception:
-                pass
+         # if not save_results_intermediate :
+            # try:
+                # os.remove(model_path_temp)
+            # except Exception:
+                # pass
 
          if debug >=1:
             print(cyan + "computeNeuralNetwork() : " + endC + "Fin de la classification avec reseau de neurones")
@@ -2214,7 +2226,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
         save_data = False
 
         # Entrainement
-        _,_,_,_ = computeTrain(groundtruth_path, input_raster_path,vector_train, vector_valid, model_output, output_raster_path, grid_path, NN, neural_network_mode, size_grid, debord, augment_training, number_class, path_time_log, save_data, overwrite, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, save_results_intermediate)
+        _,_,_,_ = computeTrain(groundtruth_path, input_raster_path,vector_train, vector_valid, model_output, output_raster_path, input_vector_grid_path, NN, neural_network_mode, size_grid, debord, augment_training, number_class, classes_augment_dico, path_time_log, save_data, overwrite, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, save_results_intermediate)
 
         # Mise à jour du Log
         if check_log :
@@ -2223,7 +2235,7 @@ def computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluat
 
     else :
         if debug >=1:
-            print(cyan + "computeNeuralNetwork() : " + endC + "Vous n'avez pas renseignés les éléments nécessaire à un entrainnement du réseau ou à une classification" + "model_input" + model_input + "groundtruth_path" + groundtruth_path + "output_raster_path" + output_raster_path)
+            print(cyan + "computeNeuralNetwork() : " + endC + "Vous n'avez pas renseignés les éléments nécessaire à un entrainnement du réseau ou à une classification, model_input : " + model_input + " - groundtruth_path : " + groundtruth_path + " - output_raster_path : " + output_raster_path)
 
     # Clear la session
     keras.backend.clear_session()
@@ -2275,9 +2287,8 @@ def objective(trial, train_tile_paths, train_mask_paths, valid_tile_paths, valid
     NN.dp_rate = dropout_rate
     NN.l2_reg = l2_reg
 
-
     # Dossier unique pour chaque essai
-    input_raster_path="/mnt/RAM_disk/stacked_treated_normalized.tif"
+    input_raster_path = os.path.join(os.path.dirname(input_raster_path) , "stacked_treated_normalized.tif")
     result_dir = os.path.join(os.path.dirname(input_raster_path) , "results_optuna")
     os.makedirs(result_dir, exist_ok = True )
 
@@ -2291,8 +2302,8 @@ def objective(trial, train_tile_paths, train_mask_paths, valid_tile_paths, valid
             trial_event = f"Starting of trial_{trial.number} : n_filters = {n_filters} ; batch_size = {batch_size} ; es_patience = {es_patience}; es_min_delta = {es_min_delta} ; lr = {learning_rate} ; rl_patience = {rl_patience} ; dropout_rate = {dropout_rate} ; l2_reg = {l2_reg} ## "
             timeLine(time_log_path, trial_event)
 
-        train_gen = DataGenerator(batch_size, train_tile_paths, train_mask_paths, 0, n_classes = 1, data_type = 'train', shuffle = True)
-        valid_gen = DataGenerator(batch_size, valid_tile_paths, valid_mask_paths, 0, n_classes = 1, data_type = 'valid', shuffle = True)
+        train_gen = DataGenerator(batch_size, train_tile_paths, train_mask_paths, False, n_classes = 1, classes_augment_dico = {}, data_type = 'train', shuffle = True)
+        valid_gen = DataGenerator(batch_size, valid_tile_paths, valid_mask_paths, False, n_classes = 1, classes_augment_dico = {}, data_type = 'valid', shuffle = True)
 
         img_size = 256
         n_bands = 6
@@ -2316,7 +2327,7 @@ def objective(trial, train_tile_paths, train_mask_paths, valid_tile_paths, valid
 
                 # Vérifie si l'essai doit être interrompu
                 if self.trial.should_prune():
-                    print(f"Trial {self.trial.number} pruned at epoch {epoch}")
+                    print(f"{cyan} Objective() {endC} : Trial {self.trial.number} pruned at epoch {epoch}")
                     self.model.stop_training = True
 
         pruning_callback = OptunaPruningCallback(trial)
@@ -2346,70 +2357,10 @@ def objective(trial, train_tile_paths, train_mask_paths, valid_tile_paths, valid
         raise
 
     except Exception as e:
-        print(f"Erreur pendant l'essai {trial.number}: {str(e)}")
+        print(f"{red} Objective() : Erreur pendant l'essai {trial.number}: {str(e)}")
         # En cas d'erreur, on retourne une valeur très élevée
         # Pour que cet essai soit ignoré
         return float('inf')
-
-###########################################################################################################################################
-# FONCTION computeOptimizeHyperparameters()                                                                                               #
-###########################################################################################################################################
-def computeOptimizeHyperparameters(n_trials = 50):
-
-    input_raster_path="/mnt/RAM_disk/stacked_treated_normalized.tif"
-    groundtruth_path="/mnt/RAM_disk/bd_topo_TM_2024_filtered_v3.tif"
-    output_raster_path="/mnt/RAM_disk/classified.tif"
-    train_vector="/mnt/RAM_disk/trainset1/train/train.shp"
-    train_image_output = "/mnt/RAM_disk/train_classified_img"
-    valid_image_output = "/mnt/RAM_disk/valid_classified_img"
-    valid_vector="/mnt/RAM_disk/trainset1/valid/valid.shp"
-
-    time_log_path = "/mnt/RAM_disk/log"
-    if time_log_path != "" :
-        open(time_log_path, 'a').close()
-    check_log = os.path.isfile(time_log_path)
-
-    grid_path="/mnt/RAM_disk/trainset1/Grid/stacked_grid_temp.shp"
-
-    # Paramètres fixes pour l'entrainement
-    size_grid = 256
-    debord = 3
-    number_class = 1
-    percent_no_data = 10
-    save_data = False
-    neural_network_mode = "resunet"
-    overwrite = False
-
-    extension_raster = ".tif"
-    extension_vector=".shp"
-    format_raster='GTiff'
-    format_vector='ESRI Shapefile'
-    epsg = 2154
-
-    # Pretraitement
-    print(f"{cyan} OPTUNA {endC} : début prétraitement")
-    train_tile_paths, train_mask_paths, train_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, train_vector, train_image_output, neural_network_mode, "Model/classified.hdf5", size_grid, debord, grid_path, overwrite, percent_no_data, extension_raster, extension_vector, format_raster, format_vector, epsg)
-    valid_tile_paths, valid_mask_paths, valid_vector_simplified, split_tile_vector_paths, vector_temp_dir, data_temp_dir = computePreTreatment(groundtruth_path, input_raster_path, valid_vector, valid_image_output, neural_network_mode, "Model/classified.hdf5", size_grid, debord, grid_path, overwrite, percent_no_data,extension_raster, extension_vector, format_raster, format_vector, epsg)
-    print(f"{cyan} OPTUNA {endC} : fin prétraitement")
-
-    # Configurration du pruner pour eviter les essais peu prometteur
-    pruner = optuna.pruners.MedianPruner(n_startup_trials = 5, n_warmup_steps = 20 , interval_steps = 1)
-    # Création de l'étude Optuna
-    print(f"{cyan} OPTUNA {endC} : début étude avec pruning")
-
-    study = optuna.create_study(direction='minimize', pruner = pruner )
-    objective_with_data = lambda trial: objective(trial, train_tile_paths, train_mask_paths, valid_tile_paths, valid_mask_paths, time_log_path)
-
-    # Lancement de l'optimisation
-    study.optimize(objective_with_data, n_trials=n_trials)
-
-    # Affichage des meilleurs hyperparamètres
-    print("Meilleurs hyperparamètres:")
-    for key, value in study.best_params.items():
-        print(f"{key}: {value}")
-
-    print(f"Meilleure valeur de val_loss: {study.best_value}")
-    return study.best_params
 
 ###########################################################################################################################################
 # MISE EN PLACE DU PARSER                                                                                                                 #
@@ -2429,7 +2380,7 @@ def main(gui=False):
     # Directory path
     parser.add_argument('-i','--input_raster_path',default="",help="Path to the image input to classify", type=str, required=True)
     parser.add_argument('-gt','--groundtruth_path',default="",help="Path ot the groundtruth image", type=str, required=False)
-    parser.add_argument('-gp', '--grid_path', default="", help="Path to the cutting grid", type=str, required=False)
+    parser.add_argument('-gp', '--input_vector_grid_path', default="", help="Path to the cutting grid", type=str, required=False)
     parser.add_argument('-ep', '--evaluation_path', default="", help="Path to the groundthruth for test zone", type=str, required=False)
     parser.add_argument('-o','--output_raster_path',default="",help="Path to the classified image", type=str, required=False)
     parser.add_argument('-mi','--model_input',default="",help="Neural Network already trained", type=str, required=False)
@@ -2440,37 +2391,35 @@ def main(gui=False):
     parser.add_argument('-vte','--vector_test',default="",help="Vector of the test dataset", type=str, required=False)
 
     # Input image parameters
-    parser.add_argument('-sg','--size_grid',default=256,help="Size of study grid in pixels. Not used, if vector_grid_input is inquired", type=int, required=False)
+    parser.add_argument('-sg','--size_grid',default=256,help="Size of study grid in pixels. Not used, if input_vector_grid_path is inquired", type=int, required=False)
     parser.add_argument('-at','--augment_training',action='store_true',default=False,help="Modify image and mask to artificially increase the dataset", required=False)
     parser.add_argument('-cb','--complete_background',action='store_true',default=False,help="Attribute the second most likely class to the pixel predicted as background", required=False)
-    parser.add_argument('-deb','--debord',default=0,help="Reduce size of grid cells in pixels. Useful to avoid side effect",type=int, required=False)
+    parser.add_argument('-deb','--debord',default=3,help="Reduce size of grid cells in pixels. Useful to avoid side effect",type=int, required=False)
     parser.add_argument('-ugc','--use_graphic_card',action='store_true',default=False,help="Use CPU for training phase", required=False)
     parser.add_argument('-igpu','--id_graphic_card',default=0,help="Id of graphic card used to classify", type=int, required=False)
     parser.add_argument('-nc','--number_class',default=0,help="Number of classes to classify", type=int, required=True)
+    parser.add_argument("-cad", "--classes_augment_dico",nargs="+",default={}, help = "NB: to inquire if option augment_training is enable, dictionary of correspondence class and the minimun pencent value in mask. Ex: 3:10.0 5:25.5 9:3.67", type=str,required=False)
     parser.add_argument('-nm','--neural_network_mode',default="Unet",help="Type of Neural Network (Unet | ResUnet)", type=str, required=True)
     parser.add_argument('-pnd','--percent_no_data',default=10,help="Percentage of no data allowed in an input image", type=int, required=False)
 
-
     # Hyperparameters NN
-    parser.add_argument('-nn.b','--batch',default=32,help="Number of samples per gradient update", type=int, required=False)
-    parser.add_argument('-nn.ncf','--number_conv_filter',default=8,help="Number of convolutional filters in one layer of Neural Network", type=int, required=False)
+    parser.add_argument('-nn.b','--batch',default=16,help="Number of samples per gradient update", type=int, required=False)
+    parser.add_argument('-nn.ncf','--number_conv_filter',default=16,help="Number of convolutional filters in one layer of Neural Network", type=int, required=False)
     parser.add_argument('-nn.ks','--kernel_size',default=3,help="Size of kernel in Neural Network", type=int, required=False)
-    parser.add_argument('-nn.dp','--dp_rate',default=3,help="Rate for the SpatialDropout", type=float, required=False)
-    parser.add_argument('-nn.al','--alpha_loss',default=[0.5],help="Ponderation coefficient of the focal loss", type=float, nargs='+',required=False)
+    parser.add_argument('-nn.dp','--dp_rate',default=0.2,help="Rate for the SpatialDropout", type=float, required=False)
+    parser.add_argument('-nn.al','--alpha_loss',default=[0.1],help="Ponderation coefficient of the focal loss", type=float, nargs='+',required=False)
 
-    parser.add_argument('-nn.ne','--number_epoch',default=200,help="Number of epoch to train the Neural Network", type=int, required=False)
+    parser.add_argument('-nn.ne','--number_epoch',default=10,help="Number of epoch to train the Neural Network", type=int, required=False)
     parser.add_argument('-nn.esm','--early_stopping_monitor',default="val_loss",help="Quantity to be monitored", type=str, required=False)
-    parser.add_argument('-nn.esp','--early_stopping_patience',default=20,help="Number of epochs with no improvement after which training will be stopped", type=int, required=False)
-    parser.add_argument('-nn.esmd','--early_stopping_min_delta',default=1e-7,help="An absolute change of less than min_delta, will count as no improvement", type=float, required=False)
+    parser.add_argument('-nn.esp','--early_stopping_patience',default=10,help="Number of epochs with no improvement after which training will be stopped", type=int, required=False)
+    parser.add_argument('-nn.esmd','--early_stopping_min_delta',default=8e-5,help="An absolute change of less than min_delta, will count as no improvement", type=float, required=False)
     parser.add_argument('-nn.rlrm','--reduce_learning_rate_monitor',default="val_loss",help="Quantity to be monitored", type=str, required=False)
     parser.add_argument('-nn.rlrf','--reduce_learning_rate_factor',default=0.1,help="Factor by which the learning rate will be reduced", type=float, required=False)
-    parser.add_argument('-nn.rlrp','--reduce_learning_rate_patience',default=10,help="Number of epochs with no improvement after which learning rate will be reduced", type=int, required=False)
-    parser.add_argument('-nn.rlrmlr','--reduce_learning_rate_min_lr',default=1e-7,help="Threshold for measuring the new optimum, to only focus on significant changes.", type=float, required=False)
-
-
+    parser.add_argument('-nn.rlrp','--reduce_learning_rate_patience',default=4,help="Number of epochs with no improvement after which learning rate will be reduced", type=int, required=False)
+    parser.add_argument('-nn.rlrmlr','--reduce_learning_rate_min_lr',default=1e-6,help="Threshold for measuring the new optimum, to only focus on significant changes.", type=float, required=False)
 
     # A CONSERVER
-    parser.add_argument('-rand','--rand_seed',default=0,help="User defined seed for tensorflow random sample", type=int, required=False)
+    parser.add_argument('-rand','--rand_seed',default=SEED,help="User defined seed for tensorflow random sample", type=int, required=False)
     parser.add_argument('-ram','--ram_otb',default=0,help="Ram available for processing otb applications (in MB)", type=int, required=False)
     parser.add_argument('-ndv','--no_data_value', default=0, help="Option : Value of the pixel no data. By default : 0", type=int, required=False)
     parser.add_argument('-epsg','--epsg', default=2154,help="Projection of the output file.", type=int, required=False)
@@ -2501,10 +2450,10 @@ def main(gui=False):
             raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "File %s not exist!" %(groundtruth_path) + endC)
 
     # Récupération du chemin contenant la grille de découpe
-    if args.grid_path != None:
-        grid_path = args.grid_path
-        if grid_path != "" and not os.path.isfile(grid_path):
-            raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "File %s not exist!" %(grid_path) + endC)
+    if args.input_vector_grid_path != None:
+        input_vector_grid_path = args.input_vector_grid_path
+        if input_vector_grid_path != "" and not os.path.isfile(input_vector_grid_path):
+            raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "File %s not exist!" %(input_vector_grid_path) + endC)
 
     # Récupération du chemin contenant le fichier d'évaluation
     if args.evaluation_path != None:
@@ -2548,8 +2497,8 @@ def main(gui=False):
     if args.size_grid != None :
         size_grid = args.size_grid
         # Doit être une  puissance de 2
-        #if not math.log2(size_grid).is_integer() :
-            #raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "%i not a correct size for an image!" %(size_grid) + endC)
+        if not math.log2(size_grid).is_integer() :
+            raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "%i not a correct size for an image!" %(size_grid) + endC)
 
     # Récupération d'un int utilisé comme un booléen pour savoir si on augmente artificiellement les données
     if args.augment_training != None :
@@ -2593,6 +2542,13 @@ def main(gui=False):
         else :
             number_class = args.number_class
 
+    # Récupération de la liste des classes necessitant une augmentation de donnée si demander (augment_training==True) et leur valeur minimale dans le masque pour être pris en compte
+    classes_augment_dico = {}
+    if args.classes_augment_dico != None and args.classes_augment_dico != {}:
+        for tmp_txt_class in args.classes_augment_dico:
+            class_augment_list = tmp_txt_class.split(':')
+            classes_augment_dico[int(class_augment_list[0])] = float(class_augment_list[1])
+
     # Récupération du type de réseau de neurones
     if args.neural_network_mode != None:
         neural_network_mode = args.neural_network_mode
@@ -2626,8 +2582,8 @@ def main(gui=False):
     # Récupération du taux de dropout
     if args.dp_rate != None :
         NN.dp_rate = args.dp_rate
-        if NN.dp_rate <= 0 :
-            raise NameError (cyan + "NeuralNetworkSegmentation : " + bold + red  + "0 and negative numbers not allowed!" + endC)
+        if NN.dp_rate < 0 or NN.dp_rate >= 1:   # autorise un dropout nul
+            raise NameError(cyan + "NeuralNetworkSegmentation : " + bold + red + "dp_rate must be in [0,1[" + endC)
 
     # Récupération de la pondération de la focal loss
     if args.alpha_loss != None :
@@ -2637,7 +2593,6 @@ def main(gui=False):
             NN.alpha_loss = args.alpha_loss
     total = sum(NN.alpha_loss)
     NN.alpha_loss = [x/total for x in NN.alpha_loss]
-
 
     # Récupération du nombre d'époques pour entrainer le réseau
     if args.number_epoch != None :
@@ -2737,7 +2692,7 @@ def main(gui=False):
         # Directory path
         print(cyan + "NeuralNetworkSegmentation : " + endC + "input_raster_path : " + input_raster_path + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "groundtruth_path : " + groundtruth_path + endC)
-        print(cyan + "NeuralNetworkSegmentation : " + endC + "grid_path : " + grid_path + endC)
+        print(cyan + "NeuralNetworkSegmentation : " + endC + "input_vector_grid_path : " + input_vector_grid_path + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "evaluation_path : " + evaluation_path + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "output_raster_path : " + output_raster_path + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "model_input : " + model_input + endC)
@@ -2753,6 +2708,7 @@ def main(gui=False):
         print(cyan + "NeuralNetworkSegmentation : " + endC + "size_grid : " + str(size_grid) + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "debord : " + str(debord) + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "number_class : " + str(number_class) + endC)
+        print(cyan + "NeuralNetworkSegmentation : " + endC + "classes_augment_dico : " + str(classes_augment_dico) + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "use_graphic_card : " + str(use_graphic_card) + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "id_graphic_card : " + str(id_graphic_card) + endC)
         print(cyan + "NeuralNetworkSegmentation : " + endC + "neural_network_mode : " + neural_network_mode + endC)
@@ -2788,7 +2744,7 @@ def main(gui=False):
         print(cyan + "NeuralNetworkSegmentation : " + endC + "debug : " + str(debug) + endC)
 
         # Appel de la fonction principale
-        computeNeuralNetwork(input_raster_path, groundtruth_path, grid_path, evaluation_path, vector_train, vector_valid, vector_test, output_raster_path, model_input, model_output, NN, use_graphic_card, id_graphic_card, neural_network_mode, augment_training, complete_background, size_grid, debord, number_class, path_time_log, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, no_data_value, save_results_intermediate, overwrite)
+        computeNeuralNetwork(input_raster_path, groundtruth_path, input_vector_grid_path, evaluation_path, vector_train, vector_valid, vector_test, output_raster_path, model_input, model_output, NN, use_graphic_card, id_graphic_card, neural_network_mode, augment_training, complete_background, size_grid, debord, number_class, classes_augment_dico, path_time_log, extension_raster, extension_vector, format_raster, format_vector, rand_seed, epsg, percent_no_data, no_data_value, save_results_intermediate, overwrite)
 # ================================================
 
 if __name__ == '__main__':

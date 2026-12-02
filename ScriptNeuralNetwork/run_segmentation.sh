@@ -33,6 +33,7 @@ evaluation_path="/mnt/RAM_disk/VT_6c_bdtopo_TM_2024.tif"
 
 # PARAMETERS
 number_class=6
+classes_augment_dico="3:10.0 5:25.5 9:3.67"
 neural_network_mode="resunet"
 
 size_grid=256
@@ -79,6 +80,7 @@ python3 -m NeuralNetworkSegmentation \
   -sg "$size_grid" \
   -deb "$debord" \
   -igpu "$id_graphic_card" \
+  -cad "classes_augment_dico" \
   -pnd "$percent_no_data" \
   -nn.b "$batch" \
   -nn.ncf "$n_conv_filter" \
