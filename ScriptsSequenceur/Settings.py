@@ -268,14 +268,15 @@ class StructExportBdTopoFromPostgres_Postgis:
         self.portNumber = 0
         self.userName = ''
         self.password = ''
-        self.databaseName = ''
 
 class StructTask13_ExportBdTopoFromPostgres:
     def __init__(self):
         self.inputVector = ''
         self.outputDirectory = ''
         self.buffer = 0
+        self.year = ''
         self.zone = ''
+        self.classesList = []
         self.postgis = StructExportBdTopoFromPostgres_Postgis()
 
 # Task20_imageCompression
@@ -728,34 +729,38 @@ class StructTask295_RasterSuperimpose:
 class StructTask300_UrbanMorphologicalSegmentation:
     def __init__(self):
         self.baseDir = ''
-        self.ccmDir = ''
         self.inputEmpriseVector = ''
-        self.inputFileGRA = ''
-        self.inputFileTCD = ''
-        self.inputFileIMD = ''
+        self.inputFileOCS = ''
+        self.inputFileQML = ''
         self.inputVectorsBuildList = []
         self.inputVectorsRoadList = []
         self.inputVectorsRailwayList = []
         self.inputVectorsWaterList = []
+        self.outputFileOCS = ''
         self.outputFilePeusdoRGB = ''
         self.outputFileBuildHeight = ''
-        self.outputFileRoadWidth = ''
         self.outputVectorRoad = ''
+        self.outputVectorRoadMain = ''
         self.outputVectorSqueletonMainRoad = ''
         self.outputVectorWatersArea = ''
         self.outputVectorSegRoads = ''
-        self.outputVectorSegCCM = ''
+        self.outputVectorSegAlgo = ''
         self.outputVectorSegPost = ''
         self.outputVectorSeg = ''
+        self.optimisationSlicParam = False
         self.fieldWidthRoad = ''
         self.fieldImportanceRoad = ''
         self.thresholdImportanceRoad = 0
+        self.thresholdImportanceRoadSup = 0
         self.fieldNatureRoad = ''
         self.fieldNatureRailway = ''
         self.valuesNatureRailway = ''
         self.bufferSizeImportanceRoad = 0.0
         self.lengthSizeExtensionRoad = 0
         self.thresholdMiniWaterArea = 0.0
+        self.thresholdMiniUrbanArea = 0.0
+        self.thresholdMiniRuralArea = 0.0
+        self.classOcsUrbanlist = []
 
 # Task70_RA_MacroSampleCutting
 class StructMacroSampleCutting_ClassMacro:
@@ -1145,6 +1150,7 @@ class StructTasks:
         self.task10_ImagesAssembly = []
         self.task11_CreateEmprise = []
         self.task12_PansharpeningAssembly = []
+        self.task13_ExportBdTopoFromPostgres = []
         self.task20_ImageCompression = []
         self.task30_NeoChannelsComputation = []
         self.task35_MnhCreation = []

@@ -6,7 +6,7 @@
 
     <!-- Donnees generales -->
     <General>
-        <Version>2.8.1</Version>
+        <Version>2.8.2</Version>
         <!-- Paramètres liés à l'execution du sequenceur -->
         <Processing>
             <!--
@@ -700,15 +700,25 @@
                 <OutputDirectory>/mnt/RAM_disk/BD_TOPO</OutputDirectory>
                 <!-- Tampon pour la sélection des entités -->
                 <Buffer>1000</Buffer>
+                <!-- Millésime BD TOPO à traiter -->
+                <Year>2022</Year>
                 <!-- Zone BD TOPO à traiter -->
                 <Zone>FXX</Zone>
+                <!-- Liste des classes BD TOPO à traiter -->
+                <ClassesList>
+                    <Classe>batiment</Classe>
+                    <Classe>troncon_de_route</Classe>
+                    <Classe>troncon_de_voie_ferree</Classe>
+                    <Classe>equipement_de_transport</Classe>
+                    <Classe>troncon_hydrographique</Classe>
+                    <Classe>surface_hydrographique</Classe>
+                </ClassesList>
                 <!-- Paramètres PostGIS où est montée la BD TOPO -->
                 <Postgis>
                     <ServerName>172.22.130.99</ServerName>
-                    <PortNumber>5432</PortNumber>
+                    <PortNumber>5435</PortNumber>
                     <UserName>postgres</UserName>
                     <Password>postgres</Password>
-                    <DatabaseName>bdtopo_3_3_tousthemes_sql_scr_xxx_2022_12_15</DatabaseName>
                 </Postgis>
             </Task13_ExportBdTopoFromPostgres>
         </Task13_ExportBdTopoFromPostgres_List>
@@ -1769,15 +1779,12 @@
 
                 <!-- Répertoire de travail -->
                 <BaseDir>/mnt/RAM_disk/INTEGRATION</BaseDir>
-                <!-- Répertoire outil CCM -->
-                <CcmDir>/home/scgsi/CCM</CcmDir>
                 <!-- Vecteur d'emprise et de découpe emprise zone d'etude -->
                 <InputEmpriseVector>/mnt/RAM_disk/INTEGRATION/emprise/toulouse_emprise.shp</InputEmpriseVector>
 
-                <!-- Rasters Copernicus HR Layer d'entrées GRA, TCD, IMD -->
-                <InputFileGRA>/mnt/RAM_disk/INTEGRATION/GRA_2018_010m_E36N23_03035_v010.tif</InputFileGRA>
-                <InputFileTCD>/mnt/RAM_disk/INTEGRATION/TCD_2018_010m_E36N23_03035_v020.tif</InputFileTCD>
-                <InputFileIMD>mnt/RAM_disk/INTEGRATION/IMD_2018_010m_E36N23_03035_v020.tif</InputFileIMD>
+                <!-- Rasters OCS d'entrée (OSO ou autre) et son fichier de style QML -->
+                <InputFileOCS>/mnt/RAM_disk/INTEGRATION/OCS_2023.tif</InputFileOCS>
+                <InputFileQML>/mnt/RAM_disk/INTEGRATION/oso_modif.qml</InputFileQML>
 
                 <!-- Vecteurs BD Topo d'entrées Route,Bâti, Eau -->
                 <!-- Données vecteurs Bâti -->
@@ -1801,15 +1808,17 @@
                 </InputVectorsWaterList>
 
                 <!-- Fichiers de sortie intermédiaires des données -->
+                <!-- Raster de sortie OCS découpé -->
+                <OutputFileOCS>/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif</OutputFileOCS>
                 <!-- Raster de sortie PeusdoRGB -->
                 <OutputFilePeusdoRGB>/mnt/RAM_disk/INTEGRATION/create_data/result/pseudoRGB_seg_res5.tif</OutputFilePeusdoRGB>
 
                 <!-- Raster de sortie hauteur des bâtis-->
                 <OutputFileBuildHeight>/mnt/RAM_disk/INTEGRATION/create_data/result/builds_height.tif </OutputFileBuildHeight>
-                <!-- Raster de sortie largeur des routes -->
-                <OutputFileRoadWidth>/mnt/RAM_disk/INTEGRATION/create_data/result/roads_width.tif</OutputFileRoadWidth>
                 <!-- Vecteur de sortie des routes -->
                 <OutputVectorRoad>/mnt/RAM_disk/INTEGRATION/create_data/result/all_roads.shp</OutputVectorRoad>
+                <!-- Vecteur de sortie des routes principales -->
+                <OutputVectorRoadMain>/mnt/RAM_disk/INTEGRATION/create_data/result/main_roads.shp</OutputVectorRoadMain>
                 <!-- Vecteur de sortie du sequelette des routes principales -->
                 <OutputVectorSqueletonMainRoad>/mnt/RAM_disk/INTEGRATION/create_data/result/skeleton_primary_roads.shp</OutputVectorSqueletonMainRoad>
                 <!-- Vecteur de sortie surface en eau-->
@@ -1817,21 +1826,26 @@
 
                 <!-- Fichiers de sortie des segmentations intermédiaires et finale -->
                 <!-- Vecteur segmentation de sortie intermédiaire Routes -->
-                <OutputVectorSegRoads>mnt/RAM_disk/INTEGRATION/ccm/result/toulouse_seg_ccm.shp</OutputVectorSegRoads>
-                <!-- Vecteur segmentation de sortie intermédiaire CCM -->
-                <OutputVectorSegCCM>mnt/RAM_disk/INTEGRATION/ccm/result/toulouse_seg_ccm.shp</OutputVectorSegCCM>
+                <OutputVectorSegRoads>mnt/RAM_disk/INTEGRATION/result/toulouse_seg_road.shp</OutputVectorSegRoads>
+                <!-- Vecteur segmentation de sortie intermédiaire de l'algo de segmentation -->
+                <OutputVectorSegAlgo>mnt/RAM_disk/INTEGRATION/result/toulouse_seg_slic.shp</OutputVectorSegAlgo>
                 <!-- Vecteur segmentation de sortie intermédiaire post traitement -->
                 <OutputVectorSegPost>/mnt/RAM_disk/INTEGRATION/seg_post_processing/toulouseseg_post.shp</OutputVectorSegPost>
                 <!-- Vecteur segmentation de sortie final fusion -->
                 <OutputSegVector>/mnt/RAM_disk/INTEGRATION/seg_res_fusion/res/toulouse_seg_end.shp</OutputSegVector>
 
                 <!-- Les Paramètres -->
+                <!-- Si true une optimisation automatique des paramétres de l'algo SLIC est réalisée -->
+                <OptimisationSlicParam>false</OptimisationSlicParam>
+
                 <!-- Paramètre champs largeurs de routes -->
                 <FieldWidthRoad>LARGEUR</FieldWidthRoad>
                 <!-- Paramètre champs importance des routes -->
                 <FieldImportanceRoad>IMPORTANCE</FieldImportanceRoad>
                 <!-- Paramètre seuil minimun importance des routes -->
                 <ThresholdImportanceRoad>4</ThresholdImportanceRoad>
+                <!-- Paramètre seuil minimun importance des routes suplementaire -->
+                <ThresholdImportanceRoadSup>2</ThresholdImportanceRoadSup>
                 <!-- Paramètre champs nature des routes -->
                 <FieldNatureRoad>NATURE</FieldNatureRoad>
                 <!-- Paramètre champs nature des voies ferrées -->
@@ -1843,8 +1857,20 @@
                 <!-- Paramètre taille de la longueur d'extension des routes -->
                 <LengthSizeExtensionRoad>20</LengthSizeExtensionRoad>
 
-                <!-- Paramètre seuil minimun surface en eau (en mêtre²) -->
+                <!-- Paramètre seuil minimun surface pour les zones en eau (en mêtre²) -->
                 <ThresholdMiniWaterArea>50000.0</ThresholdMiniWaterArea>
+                <!-- Paramètre seuil minimun surface pour les zones urbaines (en mêtre²) -->
+                <ThresholdMiniUrbanArea>40000.0</ThresholdMiniUrbanArea>
+                <!-- Paramètre seuil minimun surface pour les zones rurales (en mêtre²) -->
+                <ThresholdMiniRuralArea>80000.0</ThresholdMiniRuralArea>
+
+                <!-- liste des identifiants des classes de l'OCS d'entrée correspondants à de l'urbain -->
+                <ClassOcsUrbanlist>
+                    <ClassOcsUrban>1</ClassOcsUrban>
+                    <ClassOcsUrban>2</ClassOcsUrban>
+                    <ClassOcsUrban>3</ClassOcsUrban>
+                    <ClassOcsUrban>4</ClassOcsUrban>
+                </ClassOcsUrbanlist>
 
             </Task300_UrbanMorphologicalSegmentation>
         </Task300_UrbanMorphologicalSegmentation_List>

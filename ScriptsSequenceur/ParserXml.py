@@ -396,12 +396,13 @@ def xmlSettingsParser(settings_file) :
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].inputVector = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'InputVector')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].outputDirectory = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'OutputDirectory')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].buffer = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'Buffer')
+        settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].year = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'Year')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].zone = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'Zone')
+        settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].classesList = getListNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'ClassesList', 'Classe')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].postgis.serverName = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'ServerName')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].postgis.portNumber = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'PortNumber')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].postgis.userName = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'UserName')
         settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].postgis.password = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'Password')
-        settings_struct.tasks.task13_ExportBdTopoFromPostgres[pos].postgis.databaseName = getValueNodeDataDom(task13_ExportBdTopoFromPostgres_elem, 'DatabaseName')
 
     # Task20_ImageCompression
     task20_ImageCompression_elem_list = findAllElement(xmldoc, 'Task20_ImageCompression','Tasks/Task20_ImageCompression_List')
@@ -1184,11 +1185,9 @@ def xmlSettingsParser(settings_file) :
         task300_UrbanMorphologicalSegmentation_elem = task300_UrbanMorphologicalSegmentation_elem_list[pos]
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation.append(StructTask300_UrbanMorphologicalSegmentation())
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].baseDir = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'BaseDir')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].ccmDir = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'CcmDir')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputEmpriseVector = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputEmpriseVector')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputFileGRA = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputFileGRA')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputFileTCD = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputFileTCD')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputFileIMD = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputFileIMD')
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputFileOCS = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputFileOCS')
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputFileQML = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputFileQML')
 
         database_files_list = getListNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'InputVectorsBuildList', 'DataBaseFile')
         buffers_list = getListValueAttributeDom(task300_UrbanMorphologicalSegmentation_elem, 'InputVectorsBuildList', 'DataBaseFile', 'buffer')
@@ -1254,22 +1253,27 @@ def xmlSettingsParser(settings_file) :
             database_file_struct.sqlExpression = sql_expression
             settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].inputVectorsWaterList.append(database_file_struct)
 
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputFileOCS = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputFileOCS')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputFilePeusdoRGB = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputFilePeusdoRGB')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputFileBuildHeight = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputFileBuildHeight')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputFileRoadWidth = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputFileRoadWidth')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorRoad = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorRoad')
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorRoadMain = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorRoadMain')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSqueletonMainRoad = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSqueletonMainRoad')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorWatersArea = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorWatersArea')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSegRoads = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSegRoads')
-        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSegCCM = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSegCCM')
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSegAlgo = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSegAlgo')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSegPost = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSegPost')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].outputVectorSeg = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OutputVectorSeg')
 
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].optimisationSlicParam = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'OptimisationSlicParam').lower() == 'true'
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].fieldWidthRoad = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'FieldWidthRoad')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].fieldImportanceRoad = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'FieldImportanceRoad')
         value = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ThresholdImportanceRoad')
         if value != "" and value is not None:
             settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].thresholdImportanceRoad = int(value)
+        value = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ThresholdImportanceRoadSup')
+        if value != "" and value is not None:
+            settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].thresholdImportanceRoadSup = int(value)
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].fieldNatureRoad = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'FieldNatureRoad')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].fieldNatureRailway = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'FieldNatureRailway')
         settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].valuesNatureRailway = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ValuesNatureRailway')
@@ -1282,6 +1286,14 @@ def xmlSettingsParser(settings_file) :
         value = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ThresholdMiniWaterArea')
         if value != "" and value is not None:
             settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].thresholdMiniWaterArea = float(value)
+        value = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ThresholdMiniUrbanArea')
+        if value != "" and value is not None:
+            settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].thresholdMiniUrbanArea = float(value)
+        value = getValueNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ThresholdMiniRuralArea')
+        if value != "" and value is not None:
+            settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].thresholdMiniRuralArea = float(value)
+
+        settings_struct.tasks.task300_UrbanMorphologicalSegmentation[pos].classOcsUrbanlist = getListNodeDataDom(task300_UrbanMorphologicalSegmentation_elem, 'ClassOcsUrbanlist', 'ClassOcsUrban')
 
     # Task70_RA_MacroSampleCutting
     task70_RA_MacroSampleCutting_elem_list = findAllElement(xmldoc, 'Task70_RA_MacroSampleCutting','Tasks/Task70_RA_MacroSampleCutting_List')
