@@ -61,7 +61,7 @@ from shapely.geometry import shape
 # Interne libs
 from Lib_display import bold, black, red, green, yellow, blue, magenta, cyan, endC
 from Lib_raster import identifyPixelValues
-from Lib_vector import bufferVector, cutVectorAll
+from Lib_vector import bufferVector
 from Lib_file import removeVectorFile
 from Lib_text import appendTextFile
 
@@ -316,7 +316,7 @@ def slicProcess(params, img, emprise_vector, vector_segmentation_out, pixel_area
 ###########################################################################################################################################
 # FUNCTION evaluateSegmentationSlic()                                                                                                     #
 ###########################################################################################################################################
-def evaluateSegmentationSlic(params, img, vector_segmentation_out, transform, crs, emprise_vector, pixel_area, width, height, output_dir, raster_oso_input, epsg=2154, no_data_value=0, format_vector='ESRI Shapefile', extension_vector=".shp", save_results_intermediate=False):
+def evaluateSegmentationSlic(params, img, vector_segmentation_out, transform, crs, emprise_vector, pixel_area, width, height, output_dir, raster_ocs_input, epsg=2154, no_data_value=0, format_vector='ESRI Shapefile', extension_vector=".shp", save_results_intermediate=False):
 
     """
     # ROLE:
@@ -325,7 +325,7 @@ def evaluateSegmentationSlic(params, img, vector_segmentation_out, transform, cr
     # PARAMETERS:
     #     params      : liste de paramètres [compactness, sigma, target_area]
     #     img         : image RGB (array numpy HxWx3)
-    #     vector_segmentation_out : TBD
+    #     vector_segmentation_out : Fichier de segmentation sortie de SLIC
     #     transform   : objet affine (géoréférencement raster)
     #     crs         : système de projection (ex: EPSG:2154)
     #     emprise_vector  : vector emprise à utiliser pour le découpage
@@ -333,7 +333,7 @@ def evaluateSegmentationSlic(params, img, vector_segmentation_out, transform, cr
     #     width       : largeur du raster (int)
     #     height      : hauteur du raster (int)
     #     output_dir  : répertoire de sauvegarde des shapefiles
-    #     raster_oso_input : raster de référence (OSO)
+    #     raster_ocs_input : raster de référence (OCS)
     #     no_data_value : Option : Value pixel of no data (par défaut : 0)
     #     epsg (int): EPSG code of the desired projection (default is 2154).
     #     format_vector (str): Format for the output vector file (default is 'ESRI Shapefile')
@@ -365,7 +365,7 @@ def evaluateSegmentationSlic(params, img, vector_segmentation_out, transform, cr
 
     # Calcul de la dominance
     d = computeDominanceSimplified(
-        raster_oso_input, gdf_clip, output_dir, epsg,
+        raster_ocs_input, gdf_clip, output_dir, epsg,
         no_data_value, format_vector, extension_vector, save_results_intermediate
     )
     # Calcul du score global
@@ -479,7 +479,7 @@ def smoothingGeometry(emprise_vector, vector_segmentation, vector_file_seg_outpu
 ###########################################################################################################################################
 # FUNCTION processingSLIC()                                                                                                               #
 ###########################################################################################################################################
-def processingSLIC(base_folder, emprise_vector, image_input, raster_oso_input, vector_file_seg_output, optimize=True, fixed_struct_params=None, no_data_value=0, epsg=2154, format_vector='ESRI Shapefile', extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True):
+def processingSLIC(base_folder, emprise_vector, image_input, raster_ocs_input, vector_file_seg_output, optimize=True, fixed_struct_params=None, no_data_value=0, epsg=2154, format_vector='ESRI Shapefile', extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True):
 
     """
     # ROLE:
@@ -491,7 +491,7 @@ def processingSLIC(base_folder, emprise_vector, image_input, raster_oso_input, v
     #     base_folder          : chemin racine du projet (utilisé pour organiser les résultats)
     #     emprise_vector       : chemin du fichier vector définissant la zone d’étude (emprise)
     #     image_input          : raster RGB (image satellite ou pseudo-RGB) à segmenter
-    #     raster_oso_input      : raster de référence (OSO) utilisé pour le calcul de la dominance
+    #     raster_ocs_input      : raster de référence (OCS) utilisé pour le calcul de la dominance
     #     vector_file_seg_output : dossier de sortie où seront sauvegardés les résultats de la segmentation
     #     optimize             : booléen pour activer (True) ou désactiver (False) l’optimisation MCMC
     #     fixed_struct_params         : liste [compactness, sigma, target_area] utilisée uniquement si optimize=False
@@ -509,7 +509,7 @@ def processingSLIC(base_folder, emprise_vector, image_input, raster_oso_input, v
         print(cyan + "processingSLIC() : " + endC + "base_folder : " + str(base_folder))
         print(cyan + "processingSLIC() : " + endC + "emprise_vector : " + str(emprise_vector))
         print(cyan + "processingSLIC() : " + endC + "image_input : " + str(image_input))
-        print(cyan + "processingSLIC() : " + endC + "raster_oso_input : " + str(raster_oso_input))
+        print(cyan + "processingSLIC() : " + endC + "raster_ocs_input : " + str(raster_ocs_input))
         print(cyan + "processingSLIC() : " + endC + "vector_file_seg_output : " + str(vector_file_seg_output))
         print(cyan + "processingSLIC() : " + endC + "optimize : " + str(optimize))
         print(cyan + "processingSLIC() : " + endC + "fixed_struct_params : " + str(fixed_struct_params))
@@ -584,7 +584,7 @@ def processingSLIC(base_folder, emprise_vector, image_input, raster_oso_input, v
             NWALKERS, NDIM, evaluateSegmentationSlic,
             args=[img, vector_segmentation, transform, crs, emprise_vector_tmp,
                   pixel_area, width, height,
-                  tmp_dir, raster_oso_input, epsg, no_data_value,
+                  tmp_dir, raster_ocs_input, epsg, no_data_value,
                   format_vector, extension_vector,  # <-- on passe tmp_dir
                   save_results_intermediate]
         )
@@ -648,20 +648,13 @@ def processingSLIC(base_folder, emprise_vector, image_input, raster_oso_input, v
             format_vector
         )
 
-    # Post traitement lissage et découpage de la segmentation
-    # Lissage de la segmentation bute
-    vector_file_seg_tmp = os.path.join(tmp_dir, "segmentation_lissee_tmp.shp")
-    smoothingGeometry(emprise_vector_tmp, vector_segmentation_tmp, vector_file_seg_tmp, epsg, format_vector, extension_vector, save_results_intermediate)
-
-    # Découpage sur l'emprise
-    cutVectorAll(emprise_vector, vector_file_seg_tmp, vector_file_seg_output, save_results_intermediate, format_vector)
+    # Post traitement lissage de la segmentation
+    smoothingGeometry(emprise_vector_tmp, vector_segmentation_tmp, vector_file_seg_output, epsg, format_vector, extension_vector, save_results_intermediate)
 
     # Nettoyage du fichier temporaire
     if not save_results_intermediate :
         if os.path.isfile(emprise_vector_tmp) :
             removeVectorFile(emprise_vector_tmp)
-        if os.path.isfile(vector_file_seg_tmp) :
-            removeVectorFile(vector_file_seg_tmp)
         if os.path.exists(vector_segmentation_tmp):
             removeVectorFile(vector_segmentation_tmp, format_vector)
         if os.path.isdir(tmp_dir):
@@ -682,13 +675,13 @@ if __name__ == "__main__":
     BASE_FOLDER = "/mnt/RAM_disk/INTEGRATION"
     emprise_vector = "/mnt/RAM_disk/INTEGRATION/emprise/Emprise_Toulouse.shp"
     rgb_file_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/pseudoRGB_output.tif"
-    raster_oso_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif"
+    raster_ocs_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif"
     vector_file_seg_output = "/mnt/RAM_disk/INTEGRATION/segmentation_SLIC_Toulouse.shp"
     """
     BASE_FOLDER = "/mnt/RAM_disk/ToulouseMetropole"
     emprise_vector = "/mnt/RAM_disk/ToulouseMetropole/emprise/Emprise_Toulouse.shp"
     rgb_file_input = "/mnt/RAM_disk/ToulouseMetropole/create_data/result/pseudoRGB_seg_res5.tif"
-    raster_oso_input = "/mnt/RAM_disk/ToulouseMetropole/create_data/result/pseudoRGB_seg_res5.tif"
+    raster_ocs_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif"
     vector_file_seg_output = "/mnt/RAM_disk/ToulouseMetropole/segmentation_SLIC_Toulouse.shp"
 
     #################################
@@ -697,7 +690,7 @@ if __name__ == "__main__":
         base_folder=BASE_FOLDER,
         emprise_vector=emprise_vector,
         image_input=rgb_file_input,
-        raster_oso_input=raster_oso_input,
+        raster_ocs_input=raster_ocs_input,
         vector_file_seg_output=vector_file_seg_output,
         optimize=False,
         fixed_struct_params = DEFAULT_PARAMETERS_SLIC,

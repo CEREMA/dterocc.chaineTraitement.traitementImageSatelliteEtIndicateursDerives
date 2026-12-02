@@ -43,12 +43,14 @@ from rasterio.crs import CRS
 from rasterio.enums import ColorInterp
 import numpy as np
 import networkx as nx
+import fiona
 import pandas as pd
 import geopandas as gpd
 from geopandas import GeoDataFrame
 from collections import Counter
 from shapely.geometry import MultiLineString, LineString, MultiPolygon, Polygon, Point, box
 from shapely.ops import unary_union, split
+from shapely.validation import make_valid
 from centerline.geometry import Centerline
 ##from pygeoops import centerline
 
@@ -576,6 +578,12 @@ def skeletonRoads(path_folder_union_roads, emprise_vector, vector_all_roads_inpu
     gdf_roads_select_clean = gdf_roads_select[(gdf_roads_select["geometry"].geom_type == 'LineString') | (gdf_roads_select["geometry"].geom_type == 'MultiLineString')]
     gdf_roads_primary_clean = gdf_roads_primary_sup[(gdf_roads_primary_sup["geometry"].geom_type == 'LineString') | (gdf_roads_primary_sup["geometry"].geom_type == 'MultiLineString')]
 
+    if gdf_roads_primary_clean.geometry.isna().all():
+        gdf_roads_primary_clean = gdf_roads_primary_clean.set_crs(epsg=epsg, inplace=False)
+        gdf_roads_primary_clean.to_file(vector_line_skeleton_main_roads_output, driver=format_vector)
+        print(cyan + "skeletonRoads() : " + endC + bold + yellow + " Toutes les géométries des routes principales sont vides" + endC)
+        return
+
     if debug >= 1:
         print(cyan + "skeletonRoads() : " + endC + "Nettoyage du vecteur route d'entrée : ", vector_all_roads_input)
 
@@ -847,7 +855,7 @@ def convertRaster2ImageRGB(raster_input, QML_file_input, rgb_image_output, epsg=
 ###########################################################################################################################################
 # FONCTION createDataIndicateurPseudoRGB()                                                                                                #
 ###########################################################################################################################################
-def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vector_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OSO_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output,  vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg_output, road_importance_field="IMPORTANCE", road_importance_threshold=4, road_importance_threshold_sup=2, road_width_field="LARGEUR", road_nature_field="NATURE", railway_nature_field="NATURE", railway_importance_values= "Principale", buffer_size_skeleton=30.0, extension_length_lines=20, min_area_water_area=30000, resolution=10, no_data_value=0, epsg=2154, server_postgis="localhost", port_number=5432, user_postgis="postgres", password_postgis="postgres", database_postgis="cutbylines", schema_postgis="public", project_encoding="latin1" , format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log="", save_results_intermediate=False, overwrite=True):
+def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OCS_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vector_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OCS_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output,  vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg_output, road_importance_field="IMPORTANCE", road_importance_threshold=4, road_importance_threshold_sup=2, road_width_field="LARGEUR", road_nature_field="NATURE", railway_nature_field="NATURE", railway_importance_values= "Principale", buffer_size_skeleton=30.0, extension_length_lines=20, min_area_water_area=30000, resolution=10, no_data_value=0, epsg=2154, server_postgis="localhost", port_number=5432, user_postgis="postgres", password_postgis="postgres", database_postgis="cutbylines", schema_postgis="public", project_encoding="latin1" , format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log="", save_results_intermediate=False, overwrite=True):
 
     """
     # ROLE:
@@ -856,7 +864,7 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
     # PARAMETERS:
     #     path_base_folder, (str): le répertoire de base de travail.
     #     emprise_vector (str): le fichier vecteur d'emprise de la zone d'étude.
-    #     OSO_file_input (str) : chemin vers le fichier raster d'entrée OSO (Occupation des Sols).
+    #     OCS_file_input (str) : chemin vers le fichier raster d'entrée OCS (OSO Occupation des Sols).
     #     QML_file_input (str) :chemin vers le fichier style de l'OSO (Passage valeur classe OSO en RVB).
     #     vectors_road_input_list (list) : list of paths to road files (routes primaires et secondaires).
     #     vectors_railway_input_list (list) : list of paths to railway files (voies ferrées).
@@ -866,7 +874,7 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
     #     sql_exp_railway_list (list) : liste d'expression sql pour le filtrage des fichiers vecteur de bd exogenes voies ferrées.
     #     sql_exp_build_list (list) : liste d'expression sql pour le filtrage des fichiers vecteur de bd exogenes batis.
     #     sql_exp_water_list (list) : liste d'expression sql pour le filtrage des fichiers vecteur de bd exogenes surfaces en eau.
-    #     OSO_file_output (str) : fichier raster OSO découpé en sortie.
+    #     OCS_file_output (str) : fichier raster OCS découpé en sortie.
     #     pseudoRGB_file_output (str) : fichier de pseudo-RGB image resultat en sortie.
     #     raster_build_height_output (str) :  fichier de sortie rasteur des batis.
     #     vector_roads_output (str) : fichier de sortie vecteur contenant toutes les routes.
@@ -914,7 +922,7 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
         print(bold + green + "Variables dans le createDataIndicateurPseudoRGB - Variables générales" + endC)
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "path_base_folder : " + str(path_base_folder))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "emprise_vector : " + str(emprise_vector))
-        print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "OSO_file_input : " + str(OSO_file_input))
+        print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "OCS_file_input : " + str(OCS_file_input))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "QML_file_input : " + str(QML_file_input))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "vectors_road_input_list : " + str(vectors_road_input_list))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "vectors_railway_input_list : " + str(vectors_railway_input_list))
@@ -924,7 +932,7 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "sql_exp_railway_list : " + str(sql_exp_railway_list))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "sql_exp_build_list : " + str(sql_exp_build_list))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "sql_exp_water_list : " + str(sql_exp_water_list))
-        print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "OSO_file_output : " + str(OSO_file_output))
+        print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "OCS_file_output : " + str(OCS_file_output))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "pseudoRGB_file_output : " + str(pseudoRGB_file_output))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "raster_build_height_output : " + str(raster_build_height_output))
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "vector_roads_output : " + str(vector_roads_output))
@@ -1011,14 +1019,14 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
     # Reproject (2154) and cut with emprise raster file
     path_folder_cut_raster = ""
     path_folder_cut_raster_ref_img = ""
-    pixel_size, _ = getPixelWidthXYImage(OSO_file_input)
+    pixel_size, _ = getPixelWidthXYImage(OCS_file_input)
     buffer_dist = 2 * pixel_size
     emprise_vector_tmp = path_folder_base_vector + os.sep + os.path.splitext(os.path.basename(emprise_vector))[0] + SUFFIX_BUF + extension_vector
     bufferVector(emprise_vector, emprise_vector_tmp, buffer_dist, "", 1.0, 10, format_vector)
-    reprojectAndCutRaster(emprise_vector_tmp, OSO_file_input, OSO_file_output, resolution, no_data_value, epsg, format_raster, format_vector, save_results_intermediate)
+    reprojectAndCutRaster(emprise_vector_tmp, OCS_file_input, OCS_file_output, resolution, no_data_value, epsg, format_raster, format_vector, save_results_intermediate)
 
     # Définir une image de référence à partir d'une image raster pour établir la résolution de la rasterisation
-    file_img_ref = OSO_file_output
+    file_img_ref = OCS_file_output
 
     # Vecteurs voies ferrées #
     #------------------------#
@@ -1130,37 +1138,52 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
 
     skeletonRoads(path_folder_base_vector, emprise_vector, vector_roads_tmp, vector_line_skeleton_main_roads_tmp, vector_roads_main_tmp, vector_roads_secondary_output, FIELD_FID, road_importance_field, road_importance_threshold, road_importance_threshold_sup, road_width_field,road_nature_field, ROAD_SHOD_THRESHOLD_LIST, buffer_size_skeleton, epsg, format_vector, extension_vector, save_results_intermediate)
 
-    # Decoupe des polygones routes principales par les routes secondaires
+    gdf_line_skeleton_main_roads = gpd.read_file(vector_line_skeleton_main_roads_tmp)
+
     vector_roads_secondary_extend = os.path.splitext(vector_roads_secondary_output)[0] + SUFFIX_EXTEND + os.path.splitext(vector_roads_secondary_output)[1]
     vector_roads_secondary_extend_cut = os.path.splitext(vector_roads_secondary_output)[0] + SUFFIX_EXTEND + SUFFIX_CUT + os.path.splitext(vector_roads_secondary_output)[1]
-    extendLines(vector_roads_secondary_output, vector_roads_secondary_extend, vector_line_skeleton_main_roads_tmp, 20, False, epsg, format_vector)
-    gdf_roads_secondary_extend = gpd.read_file(vector_roads_secondary_extend)
-    gdf_roads_secondary_extend = gdf_roads_secondary_extend[(gdf_roads_secondary_extend["geometry"].geom_type == 'LineString') | (gdf_roads_secondary_extend["geometry"].geom_type == 'MultiLineString')]
-    gdf_roads_secondary_extend['ID'] = gdf_roads_secondary_extend.index
-    gdf_roads_secondary_extend = gdf_roads_secondary_extend.explode(index_parts=False).reset_index(drop=True)
-    gdf_roads_secondary_extend = gdf_roads_secondary_extend[["geometry","ID"]]
-    #gdf_roads_secondary_extend.to_file(vector_roads_secondary_extend, driver=format_vector, crs="EPSG:" + str(epsg))
-    gdf_roads_secondary_extend = gdf_roads_secondary_extend.set_crs(epsg=epsg, inplace=False)
-    gdf_roads_secondary_extend.to_file(vector_roads_secondary_extend, driver=format_vector)
+    if not gdf_line_skeleton_main_roads.geometry.isna().all():
+        # Decoupe des polygones routes principales par les routes secondaires
 
-    cutVectorAll(vector_roads_main_tmp, vector_roads_secondary_extend, vector_roads_secondary_extend_cut, save_results_intermediate, format_vector)
-    cutPolygonesByLines_Postgis(vector_roads_secondary_extend_cut, vector_roads_main_tmp, vector_roads_main_cut, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log="", format_vector=format_vector, save_results_intermediate=False, overwrite=True)
-    cutVectorAll(emprise_vector, vector_roads_main_cut, vector_roads_main_output, save_results_intermediate, format_vector)
+        extendLines(vector_roads_secondary_output, vector_roads_secondary_extend, vector_line_skeleton_main_roads_tmp, 20, False, epsg, format_vector)
+        gdf_roads_secondary_extend = gpd.read_file(vector_roads_secondary_extend)
+        gdf_roads_secondary_extend = gdf_roads_secondary_extend[(gdf_roads_secondary_extend["geometry"].geom_type == 'LineString') | (gdf_roads_secondary_extend["geometry"].geom_type == 'MultiLineString')]
+        gdf_roads_secondary_extend['ID'] = gdf_roads_secondary_extend.index
+        gdf_roads_secondary_extend = gdf_roads_secondary_extend.explode(index_parts=False).reset_index(drop=True)
+        gdf_roads_secondary_extend = gdf_roads_secondary_extend[["geometry","ID"]]
+        #gdf_roads_secondary_extend.to_file(vector_roads_secondary_extend, driver=format_vector, crs="EPSG:" + str(epsg))
+        gdf_roads_secondary_extend = gdf_roads_secondary_extend.set_crs(epsg=epsg, inplace=False)
+        gdf_roads_secondary_extend.to_file(vector_roads_secondary_extend, driver=format_vector)
 
-    # Fusion des tres petits polygons routes
-    gdf_roads_main = gpd.read_file(vector_roads_main_output)
-    gdf_roads_main = gdf_roads_main.reset_index(drop=False)
-    gdf_roads_main[FIELD_AREA] = gdf_roads_main.geometry.area
-    gdf_roads_main[FIELD_FID] = range(1, len(gdf_roads_main) + 1)
-    gdf_roads_main = gdf_roads_main[["geometry", FIELD_FID, FIELD_AREA]]
-    gdf_roads_main[FIELD_ORG_ID_LIST] = [[i] for i in range(100000000, 100000000 + len(gdf_roads_main))]
-    gdf_roads_main_merged = mergeSmallPolygons(gdf_roads_main, threshold_small_area_poly=THRESHOLD_SMALL_AREA_ROAD, fid_column=FIELD_FID, org_id_list_column=FIELD_ORG_ID_LIST, area_column=FIELD_AREA)
-    del gdf_roads_main_merged[FIELD_ORG_ID_LIST]
-    gdf_roads_main_merged = gdf_roads_main_merged[gdf_roads_main_merged['geometry'].notnull()]
-    gdf_roads_main_merged = gdf_roads_main_merged[gdf_roads_main_merged.geometry.area > THRESHOLD_NANO_SMALL_AREA]
-    #gdf_roads_main_merged.to_file(vector_roads_main_output, driver=format_vector, crs="EPSG:" + str(epsg))
-    gdf_roads_main_merged = gdf_roads_main_merged.set_crs(epsg=epsg, inplace=False)
-    gdf_roads_main_merged.to_file(vector_roads_main_output, driver=format_vector)
+        gdf_roads_main_tmp = gpd.read_file(vector_roads_main_tmp)
+        if not gdf_roads_main_tmp.geometry.isna().all():
+            cutVectorAll(vector_roads_main_tmp, vector_roads_secondary_extend, vector_roads_secondary_extend_cut, format_vector, overwrite)
+
+        if os.path.exists(vector_roads_secondary_extend_cut) and not gpd.read_file(vector_roads_secondary_extend_cut).geometry.isna().all():
+            cutPolygonesByLines_Postgis(vector_roads_secondary_extend_cut, vector_roads_main_tmp, vector_roads_main_cut, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log="", format_vector=format_vector, save_results_intermediate=False, overwrite=True)
+            cutVectorAll(emprise_vector, vector_roads_main_cut, vector_roads_main_output, format_vector, overwrite)
+        else :
+            removeVectorFile(vector_roads_main_output)
+            copyVectorFile(vector_roads_main_tmp, vector_roads_main_output)
+
+        # Fusion des tres petits polygons routes
+        gdf_roads_main = gpd.read_file(vector_roads_main_output)
+        gdf_roads_main = gdf_roads_main.reset_index(drop=False)
+        gdf_roads_main[FIELD_AREA] = gdf_roads_main.geometry.area
+        gdf_roads_main[FIELD_FID] = range(1, len(gdf_roads_main) + 1)
+        gdf_roads_main = gdf_roads_main[["geometry", FIELD_FID, FIELD_AREA]]
+        gdf_roads_main[FIELD_ORG_ID_LIST] = [[i] for i in range(100000000, 100000000 + len(gdf_roads_main))]
+        gdf_roads_main_merged = mergeSmallPolygons(gdf_roads_main, threshold_small_area_poly=THRESHOLD_SMALL_AREA_ROAD, fid_column=FIELD_FID, org_id_list_column=FIELD_ORG_ID_LIST, area_column=FIELD_AREA)
+        del gdf_roads_main_merged[FIELD_ORG_ID_LIST]
+        gdf_roads_main_merged = gdf_roads_main_merged[gdf_roads_main_merged['geometry'].notnull()]
+        gdf_roads_main_merged = gdf_roads_main_merged[gdf_roads_main_merged.geometry.area > THRESHOLD_NANO_SMALL_AREA]
+        #gdf_roads_main_merged.to_file(vector_roads_main_output, driver=format_vector, crs="EPSG:" + str(epsg))
+        gdf_roads_main_merged = gdf_roads_main_merged.set_crs(epsg=epsg, inplace=False)
+        gdf_roads_main_merged.to_file(vector_roads_main_output, driver=format_vector)
+
+    else :
+        removeVectorFile(vector_roads_main_output)
+        copyVectorFile(vector_line_skeleton_main_roads_tmp, vector_roads_main_output)
 
     if debug >= 1:
         print(cyan + "createDataIndicateurPseudoRGB() : " + endC + "creation of vector file containing  skeleton line of main roads done to {}".format(vector_line_skeleton_main_roads_tmp))
@@ -1220,7 +1243,12 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
     for vector_water in vectors_water_filtered_list:
         # Cut shapefiles with emprise
         vector_water_cut = path_folder_base_vector + os.sep + os.path.splitext(os.path.basename(vector_water))[0] + "_" +  str(epsg) + SUFFIX_CUT + extension_vector
-        cutVectorAll(emprise_vector, vector_water, vector_water_cut, save_results_intermediate, format_vector)
+        gdf_water = gpd.read_file(vector_water)
+        if not gdf_water.geometry.isna().all():
+            cutVectorAll(emprise_vector, vector_water, vector_water_cut, format_vector, overwrite)
+        else :
+            removeVectorFile(vector_water_cut)
+            copyVectorFile(vector_water, vector_water_cut)
         vectors_water_area_cut_list.append(vector_water_cut)
 
     vector_waters_area_tmp = path_folder_base_vector + os.sep + os.path.splitext(os.path.basename(vector_waters_area_output))[0] + SUFFIX_TEMP + extension_vector
@@ -1236,15 +1264,59 @@ def createDataIndicateurPseudoRGB(path_base_folder, emprise_vector, OSO_file_inp
     gdf_waters_area = gpd.read_file(vector_waters_area_tmp)
     for colonne in fields_name_list:
         del gdf_waters_area[colonne]
+    # Correction des géométries invalides
+    invalid_mask = (gdf_waters_area.geometry.notna() & ~gdf_waters_area.geometry.is_valid)
+    if invalid_mask.any():
+        if debug >= 1:
+            print(cyan + "createDataIndicateurPseudoRGB() : " + endC + f"{invalid_mask.sum()} géométrie(s) invalide(s) détectée(s)")
+        gdf_waters_area.loc[invalid_mask, "geometry"] = (gdf_waters_area.loc[invalid_mask, "geometry"].apply(make_valid))
+    # Vérification après correction
+    invalid_mask_after = (gdf_waters_area.geometry.notna() & ~gdf_waters_area.geometry.is_valid)
+    if invalid_mask_after.any():
+        if debug >= 1:
+            print(cyan + "createDataIndicateurPseudoRGB() : " + endC + yellow + f"{invalid_mask_after.sum()} géométrie(s) restent invalides après correction" + endC)
 
     gdf_waters_area_clean = calculateAndCleanSmallPolygonArea(gdf_waters_area, FIELD_AREA, min_area_water_area)
-    gdf_waters_area_clean[FIELD_FID] = range(1, len(gdf_waters_area_clean) + 1)
-    #gdf_waters_area_clean.to_file(vector_waters_area_tmp, driver=format_vector, crs="EPSG:" + str(epsg))
-    gdf_waters_area_clean = gdf_waters_area_clean.set_crs(epsg=epsg, inplace=False)
-    gdf_waters_area_clean.to_file(vector_waters_area_tmp, driver=format_vector)
+    # Réinitialiser l'index
+    gdf_waters_area_clean = gdf_waters_area_clean.reset_index(drop=True)
+
+    # Cas où toutes les géométries ont été supprimées
+    if gdf_waters_area_clean.empty:
+        print(cyan + "createDataIndicateurPseudoRGB() : " + endC + bold + yellow + "Les géométries des surfaces en eaux nettoyées sont vides" + endC)
+        # Conserver les colonnes mais aucune géométrie
+        gdf_waters_area_clean[FIELD_FID] = pd.Series(dtype="int64")
+        gdf_waters_area_clean[FIELD_AREA] = pd.Series(dtype="float64")
+    else:
+        # Identifiant
+        gdf_waters_area_clean[FIELD_FID] = range(1, len(gdf_waters_area_clean) + 1)
+        # Projection
+        gdf_waters_area_clean = gdf_waters_area_clean.set_crs(epsg=epsg, inplace=False, allow_override=True)
+        # Surface
+        gdf_waters_area_clean[FIELD_AREA] = (gdf_waters_area_clean[FIELD_AREA].round(6).astype(np.float64))
+
+    # Schéma : gérer Polygon / MultiPolygon et le cas vide
+    geometry_type = "Polygon"
+    if not gdf_waters_area_clean.empty:
+        geom_types = gdf_waters_area_clean.geometry.geom_type.unique()
+        if "MultiPolygon" in geom_types:
+            geometry_type = "MultiPolygon"
+            gdf_waters_area_clean["geometry"] = gdf_waters_area_clean.geometry.apply(lambda geom: MultiPolygon([geom]) if geom.geom_type == "Polygon" else geom)
+
+    schema = {
+        "geometry": geometry_type,
+        "properties": {
+            col: "float"
+            for col in gdf_waters_area_clean.columns
+            if col != "geometry"
+        }
+    }
+    schema["properties"][FIELD_AREA] = "float:30.8"
+
+    # Créer quand même le fichier, même s'il ne contient aucune géométrie
+    gdf_waters_area_clean.to_file(vector_waters_area_tmp, schema=schema, driver=format_vector, engine="fiona")
 
     # Transformation image d'entrée OSO valeur 1 bandes en fichier 3 bandes rgb
-    convertRaster2ImageRGB(OSO_file_output, QML_file_input, pseudoRGB_file_output, epsg, CODAGE_8BITS, no_data_value, format_raster, overwrite)
+    convertRaster2ImageRGB(OCS_file_output, QML_file_input, pseudoRGB_file_output, epsg, CODAGE_8BITS, no_data_value, format_raster, overwrite)
 
     # Création d'un fichier vecteur prés segmenté, avec les routes secondaires et primaires et voies ferrées
     input_lignes_table =  os.path.splitext(os.path.basename(vector_roads_output))[0].lower()
@@ -1360,11 +1432,11 @@ if __name__ == '__main__':
     filter_waters = ["REGIME ='Permanent'"]
 
     # Fichier raster
-    OSO_file_input = "/mnt/RAM_disk/INTEGRATION/OCS_2023.tif"
+    OCS_file_input = "/mnt/RAM_disk/INTEGRATION/OCS_2023.tif"
     QML_file_input = "/mnt/RAM_disk/INTEGRATION/oso_modif.qml"
 
     # Fichiers resultats de sortie
-    OSO_file_output = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_TlsMtp.tif"
+    OCS_file_output = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_TlsMtp.tif"
     pseudoRGB_file_output = "/mnt/RAM_disk/INTEGRATION/create_data/result/pseudoRGB_output.tif"
     raster_build_height_output = "/mnt/RAM_disk/INTEGRATION/create_data/result/builds_height.tif"
     vector_roads_output = "/mnt/RAM_disk/INTEGRATION/create_data/result/all_roads.shp"
@@ -1378,14 +1450,14 @@ if __name__ == '__main__':
     # Exec
     createDataIndicateurPseudoRGB(BASE_FOLDER,
                                   emprise_vector,
-                                  OSO_file_input,
+                                  OCS_file_input,
                                   QML_file_input,
                                   vectors_road_input_list,
                                   vectors_railway_input_list,
                                   vectors_build_input_list,
                                   vector_water_area_input_list,
                                   filter_road,filter_railway,filter_build,filter_waters,
-                                  OSO_file_output,
+                                  OCS_file_output,
                                   pseudoRGB_file_output,
                                   raster_build_height_output,
                                   vector_roads_output,

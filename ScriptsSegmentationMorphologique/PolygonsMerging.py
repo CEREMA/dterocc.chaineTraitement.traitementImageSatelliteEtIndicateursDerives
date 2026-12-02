@@ -51,7 +51,7 @@ from shapely.validation import make_valid
 from Lib_log import timeLine
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC
 from Lib_raster import identifyPixelValues
-from Lib_vector import renameFieldsVector
+from Lib_vector import renameFieldsVector, cutVectorAll
 from Lib_vector2 import getContainmentIndex, removeRing
 from Lib_file import removeVectorFile, deleteDir
 from Lib_postgis import correctTopology_Postgis
@@ -85,7 +85,7 @@ THRESHOLD_SMALL_AREA_POLY = 1000
 THRESHOLD_VERY_SMALL_AREA_POLY = 400
 THRESHOLD_MICRO_SMALL_AREA = 50
 THRESHOLD_VERY_SMALL_AREA = 0.1
-THRESHOLD_NANO_SMALL_AREA = 0.0001
+THRESHOLD_NANO_SMALL_AREA = 0.00001
 
 THRESHOLD_AREA_POLY_URBAN = 40000 # 4 ha
 THRESHOLD_AREA_POLY_RURAL = 80000 # 8 ha
@@ -96,10 +96,21 @@ MAX_ADJACENT_NEIGHBOR = 4
 BUILT_WEIGHT = 2
 BUFF_TOLERANCE_SUPERPOSITION = 0.001
 
-# Cas OCS OSO :
 URBAN_CLASS_OCS_LIST = ["1", "2", "3", "4"]
-# ~ # Cas OCS CLC+ Backbone :
-# ~ URBAN_CLASS_OCS_LIST = ["1"]
+
+##########################################################################################################################################
+# FUNCTION convert_to_list()                                                                                                             #
+##########################################################################################################################################
+# Fonction pour convertir une chaîne de caractères en liste de nombres
+def convert_to_list(value):
+    try:
+        # Vérifie si la valeur est une chaîne non vide
+        if isinstance(value, str) and value.strip():
+            return list(map(int, value.split(',')))
+        else:
+            return []  # Retourne une liste vide si la valeur est vide ou non valide
+    except ValueError:
+        return []  # Retourne une liste vide si une erreur de conversion se produit
 
 ###########################################################################################################################################
 # FUNCTION findAdjacentPolygons()                                                                                                         #
@@ -201,7 +212,7 @@ def computeEuclidianDist(row_poly, row_adj_poly, built_weight=BUILT_WEIGHT):
 ###########################################################################################################################################
 # FUNCTION computeStatisticIndiceSegmentation()                                                                                           #
 ###########################################################################################################################################
-def computeStatisticIndiceSegmentation(path_folder_work, emprise_vector, raster_data_input, raster_build_height_input, vector_seg_stat_input, vector_seg_stat_output, no_data_value=0, epsg=2154, format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True) :
+def computeStatisticIndiceSegmentation(path_folder_work, emprise_vector, raster_ocs_input, raster_build_height_input, vector_seg_stat_input, vector_seg_stat_output, no_data_value=0, epsg=2154, format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True) :
     """
     # ROLE:
     #    Calcul les statistiques des indicateurs de l'image d'entrée de la segmentation, végétation, imperméabilité, routes
@@ -210,7 +221,7 @@ def computeStatisticIndiceSegmentation(path_folder_work, emprise_vector, raster_
     # PARAMETERS:
     #     path_folder_work : répertoire de travail local.
     #     emprise_vector : vecteur d'emprise de la zone d'étude.
-    #     raster_data_input : le fichier de donnée pseudo RGB d'entrée.
+    #     raster_ocs_input : le fichier de donnée OCS d'entrée.
     #     raster_build_height_input : fichier d'entrée rasteur hauteur des batis d'entrée.
     #     vector_seg_stat_input : le fichier vecteur d'entrée issue de la segmentation.
     #     vector_seg_stat_output : le fichier vecteur de sortie contenant toutes les statistiques par polygon.
@@ -252,7 +263,7 @@ def computeStatisticIndiceSegmentation(path_folder_work, emprise_vector, raster_
     col_to_delete_list = ["minority", "median", "mean", "unique", "range", "min", "max", "sum", "std"]
 
     # Pour toutes les valeurs
-    image_values_list = identifyPixelValues(raster_data_input)
+    image_values_list = identifyPixelValues(raster_ocs_input)
     if no_data_value in image_values_list :
         del image_values_list[no_data_value]
 
@@ -261,7 +272,7 @@ def computeStatisticIndiceSegmentation(path_folder_work, emprise_vector, raster_
         col_to_delete_list.append("S_" + str(id_value))
         colonns_val_to_delete_list.append(str(id_value))
 
-    statisticsVectorRaster(raster_data_input, vector_seg_stat_tmp, vector_seg_stat_output, 1, True, True, False, col_to_delete_list, col_to_add_list, class_label_dico, False, no_data_value, format_vector, path_time_log, save_results_intermediate, overwrite)
+    statisticsVectorRaster(raster_ocs_input, vector_seg_stat_tmp, vector_seg_stat_output, 1, True, True, False, col_to_delete_list, col_to_add_list, class_label_dico, False, no_data_value, format_vector, path_time_log, save_results_intermediate, overwrite)
 
     # Rename columns
     fields_name_list = ["count", "majority"]
@@ -412,7 +423,7 @@ def mergeRoadPolygons(gdf, threshold_road_area_poly=THRESHOLD_ROAD_AREA_POLY, fi
 ###########################################################################################################################################
 # FUNCTION mergeSmallPolygons()                                                                                                           #
 ###########################################################################################################################################
-def mergeSmallPolygons(gdf, threshold_small_area_poly=THRESHOLD_SMALL_AREA_POLY, fid_column='FID', org_id_list_column='org_id_l', area_column='area', clean_ring=True):
+def mergeSmallPolygons(gdf, threshold_small_area_poly=THRESHOLD_SMALL_AREA_POLY, fid_column='FID', org_id_list_column='org_id_l', area_column='area', clean_ring=True, debug=3):
     """
     # ROLE:
     #   Merging des petits polygones à partir de seuils sur la surface du polygone.
@@ -424,6 +435,7 @@ def mergeSmallPolygons(gdf, threshold_small_area_poly=THRESHOLD_SMALL_AREA_POLY,
     #     org_id_list_column : nom de a colonne contenant la liste des valeur d'id d'origine (default : 'org_id_l').
     #     area_column : nom de la colonne contenant la valeur d ela surface du polygones (default : 'area').
     #     clean_ring : nettoyage des anneaux sur les polygones (default : 'True').
+    #     debug : niveau de trace de debug (par defaut :2).
     # RETURNS:
     #     dataframe des petis polygones mergés.
     """
@@ -778,7 +790,7 @@ def cleanPolygons(gdf_poly_in, threshold_small_area_poly=THRESHOLD_VERY_SMALL_AR
 ###########################################################################################################################################
 # FUNCTION segPolygonsMerging()                                                                                                           #
 ###########################################################################################################################################
-def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, raster_build_height_input, vector_roads_main_input, vector_water_area_input, vector_seg_input, vector_seg_output, threshold_area_poly_urban=THRESHOLD_AREA_POLY_URBAN, threshold_area_poly_rural=THRESHOLD_AREA_POLY_RURAL, no_data_value=0, epsg=2154,server_postgis="localhost", port_number=5432, project_encoding = "latin1", user_postgis="postgres", password_postgis="postgres", database_postgis="correctionTopo", schema_postgis="public",  format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True):
+def segPolygonsMerging(path_base_folder,  emprise_vector, raster_ocs_input, raster_build_height_input, vector_roads_main_input, vector_water_area_input, vector_seg_input, vector_seg_output, threshold_area_poly_urban=THRESHOLD_AREA_POLY_URBAN, threshold_area_poly_rural=THRESHOLD_AREA_POLY_RURAL, urban_class_list=URBAN_CLASS_OCS_LIST, no_data_value=0, epsg=2154,server_postgis="localhost", port_number=5432, project_encoding = "latin1", user_postgis="postgres", password_postgis="postgres", database_postgis="correctionTopo", schema_postgis="public",  format_raster="GTiff", format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log = "", save_results_intermediate=False, overwrite=True):
     """
     # ROLE:
     #     Fusion des polygones de la segmentation.
@@ -786,7 +798,7 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     # PARAMETERS:
     #     path_base_folder : le dossier de travail.
     #     emprise_vector : fichier d'emprise.
-    #     raster_data_input : le fichier de donnée pseudo RGB d'entrée.
+    #     raster_ocs_input : le fichier de donnée OCS d'entrée.
     #     raster_build_height_input : fichier d'entrée rasteur des hauteurs de batis.
     #     vector_roads_main_input : le fichier vecteur des routes principales d'entrée bufferisées (polygones).
     #     vector_water_area_input : fichier contenant les surfaces en eau d'entrée (polygones).
@@ -794,6 +806,7 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     #     vector_seg_output : le fichier vecteur de segmentation avec les polygones fusionnés en sortie
     #     threshold_area_poly_urban : seuil de surface des polygones pour les zones urbaines (par défaut : THRESHOLD_AREA_POLY_URBAN).
     #     threshold_area_poly_rural :  seuil de surface des polygones pour les zones rurales (par défaut : THRESHOLD_AREA_POLY_RURAL).
+    #     urban_class_list :  liste des classes urbaines de l'OCS (par défaut : URBAN_CLASS_OCS_LIST).
     #     no_data_value : Option : Value pixel of no data (par défaut : 0).
     #     epsg (int): EPSG code of the desired projection (default is 2154).
     #     project_encoding : encodage des fichiers d'entrés.
@@ -819,7 +832,7 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
         print(bold + green + "Variables dans le segPolygonsMerging - Variables générales" + endC)
         print(cyan + "segPolygonsMerging() : " + endC + "path_base_folder : " + str(path_base_folder))
         print(cyan + "segPolygonsMerging() : " + endC + "emprise_vector : " + str(emprise_vector))
-        print(cyan + "segPolygonsMerging() : " + endC + "raster_data_input : " + str(raster_data_input))
+        print(cyan + "segPolygonsMerging() : " + endC + "raster_ocs_input : " + str(raster_ocs_input))
         print(cyan + "segPolygonsMerging() : " + endC + "raster_build_height_input : " + str(raster_build_height_input))
         print(cyan + "segPolygonsMerging() : " + endC + "vector_roads_main_input : " + str(vector_roads_main_input))
         print(cyan + "segPolygonsMerging() : " + endC + "vector_water_area_input : " + str(vector_water_area_input))
@@ -827,6 +840,7 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
         print(cyan + "segPolygonsMerging() : " + endC + "vector_seg_output : " + str(vector_seg_output))
         print(cyan + "segPolygonsMerging() : " + endC + "threshold_area_poly_urban : " + str(threshold_area_poly_urban))
         print(cyan + "segPolygonsMerging() : " + endC + "threshold_area_poly_rural : " + str(threshold_area_poly_rural))
+        print(cyan + "segPolygonsMerging() : " + endC + "urban_class_list : " + str(urban_class_list))
         print(cyan + "segPolygonsMerging() : " + endC + "no_data_value : " + str(no_data_value))
         print(cyan + "segPolygonsMerging() : " + endC + "epsg : " + str(epsg))
         print(cyan + "segPolygonsMerging() : " + endC + "project_encoding : " + str(project_encoding))
@@ -843,17 +857,6 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
         print(cyan + "segPolygonsMerging() : " + endC + "path_time_log : " + str(path_time_log))
         print(cyan + "segPolygonsMerging() : " + endC + "save_results_intermediate : "+ str(save_results_intermediate))
         print(cyan + "segPolygonsMerging() : " + endC + "overwrite : "+ str(overwrite))
-
-    # Fonction pour convertir une chaîne de caractères en liste de nombres
-    def convert_to_list(value):
-        try:
-            # Vérifie si la valeur est une chaîne non vide
-            if isinstance(value, str) and value.strip():
-                return list(map(int, value.split(',')))
-            else:
-                return []  # Retourne une liste vide si la valeur est vide ou non valide
-        except ValueError:
-            return []  # Retourne une liste vide si une erreur de conversion se produit
 
     # Les constantes
     SUFFIX_STAT_IN = "_stat_in"
@@ -907,11 +910,13 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     vector_seg_stat_input = path_folder_stat + os.sep + os.path.splitext(os.path.basename(vector_seg_input))[0] + SUFFIX_STAT_IN + extension_vector
     #gdf_small_poly_merged.to_file(vector_seg_stat_input, driver=format_vector, crs="EPSG:" + str(epsg))
     gdf_small_poly_merged = gdf_small_poly_merged.set_crs(epsg=epsg, inplace=False)
+    gdf_small_poly_merged = gdf_small_poly_merged[gdf_small_poly_merged['geometry'].notnull()]
+    gdf_small_poly_merged = gdf_small_poly_merged[gdf_small_poly_merged.geometry.area > THRESHOLD_NANO_SMALL_AREA]
     gdf_small_poly_merged.to_file(vector_seg_stat_input, driver=format_vector)
 
     # Calcul des statistiques des indicateurs de l'image d'entrée de la segmentation, végétation, imperméabilité, routes.
     vector_seg_stat_output = path_folder_stat + os.sep + os.path.splitext(os.path.basename(vector_seg_input))[0] + SUFFIX_STAT_OUT + extension_vector
-    computeStatisticIndiceSegmentation(path_folder_val_tmp, emprise_vector, raster_data_input, raster_build_height_input, vector_seg_stat_input, vector_seg_stat_output, no_data_value, epsg, format_raster, format_vector, extension_raster, extension_vector, path_time_log, save_results_intermediate, overwrite)
+    computeStatisticIndiceSegmentation(path_folder_val_tmp, emprise_vector, raster_ocs_input, raster_build_height_input, vector_seg_stat_input, vector_seg_stat_output, no_data_value, epsg, format_raster, format_vector, extension_raster, extension_vector, path_time_log, save_results_intermediate, overwrite)
     if debug >= 1:
         print(bold + green + "Calculs des statistiques Ok" + endC)
         print(cyan + "segPolygonsMerging() : " + endC + "Fichier de stat => vector_seg_stat_output : " + str(vector_seg_stat_output))
@@ -928,7 +933,6 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     gdf_seg_stat['geometry'] = gdf_seg_stat['geometry'].apply(lambda geom: geom.buffer(0) if not geom.is_valid else geom)
 
     # Fusion des polygones
-    urban_class_list = URBAN_CLASS_OCS_LIST
     gdf_cond_poly_merged = mergePolygonsWithConds(gdf_seg_stat, threshold_medium_area_poly=THRESHOLD_MEDIUM_AREA_POLY, threshold_area_poly_urban=threshold_area_poly_urban, threshold_area_poly_rural=threshold_area_poly_rural, factor_area_max=FACTOR_AREA_MAX, threshold_euclidian_dist=THRESHOLD_EUCLIDIAN_DIST, max_adjacent_neighbor=MAX_ADJACENT_NEIGHBOR, urban_class_list=urban_class_list, fid_column=FIELD_FID, org_id_list_column=FIELD_ORG_ID_LIST, area_column=FIELD_AREA)
     gdf_cond_poly_merged[FIELD_AREA] = gdf_cond_poly_merged.geometry.area
 
@@ -954,18 +958,16 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     # Nettoyage des geometries dans les polygones
     gdf_seg_output_fusion_clean = mergeSmallPolygons(gdf_cond_poly_merged, threshold_small_area_poly=THRESHOLD_SMALL_AREA_POLY, fid_column=FIELD_FID, org_id_list_column=FIELD_ORG_ID_LIST, area_column=FIELD_AREA, clean_ring=True)
     gdf_seg_output_fusion_clean[FIELD_AREA] = gdf_seg_output_fusion_clean.geometry.area
-    gdf_emprise = gpd.read_file(emprise_vector)
-    gdf_emprise["geometry"] = gdf_emprise.geometry.buffer(0)
-    gdf_seg_output_fusion_clean = gpd.clip(gdf_seg_output_fusion_clean, gdf_emprise.unary_union)
-
-    # Supprimer les colonnes
-    colonnsToDel = [ FIELD_IS_ROAD, FIELD_ORG_ID, FIELD_ORG_ID_LIST, FIELD_AREA]
-    for colonne in colonnsToDel:
-        del gdf_cond_poly_merged[colonne]
+    gdf_seg_output_fusion_clean = gdf_seg_output_fusion_clean[(gdf_seg_output_fusion_clean["geometry"].geom_type == 'Polygon') | (gdf_seg_output_fusion_clean["geometry"].geom_type == 'MultiPolygon')].copy()
+    gdf_seg_output_fusion_clean['geometry'] = gdf_seg_output_fusion_clean['geometry'].apply(lambda geom: geom.buffer(0) if not geom.is_valid else geom)
 
     # Désactiver les warnings
     warnings.filterwarnings("ignore", category=FutureWarning, module="geopandas")
     warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
+
+    # Utiliser l'emprise
+    gdf_emprise = gpd.read_file(emprise_vector)
+    gdf_emprise["geometry"] = gdf_emprise.geometry.buffer(0)
 
     # Rajouter les polygones eau
     gdf_seg_masked = gdf_seg_output_fusion_clean.dissolve()
@@ -1007,17 +1009,18 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     # Rajouter les polygones de routes principales si demandé
     if vector_roads_main_input != "" :
         gdf_main_road_primary = gpd.read_file(vector_roads_main_input)
-        road_primary_union = unary_union(gdf_main_road_primary.geometry)
-        gdf_road_primary_union = gpd.GeoDataFrame(geometry=[road_primary_union], crs=gdf_main_road_primary.crs)
-        gdf_seg_output_tmp = gdf_seg_output_tmp[gdf_seg_output_tmp.geometry.type.isin(["Polygon", "MultiPolygon"])]
-        gdf_seg_output_tmp["geometry"] = gdf_seg_output_tmp.geometry.apply(lambda geom: unary_union(geom) if geom.type == 'MultiPolygon' else geom)
-        gdf_road_primary_union[FIELD_FID] = gdf_road_primary_union.index
-        gdf_road_primary_union = gdf_road_primary_union.explode(index_parts=False).reset_index(drop=True)
-        gdf_seg_output_tmp[FIELD_FID] = gdf_seg_output_tmp.index
-        gdf_seg_output_tmp = gdf_seg_output_tmp.explode(index_parts=False).reset_index(drop=True)
-        gdf_seg_cut_by_primary_road = gpd.overlay(gdf_seg_output_tmp, gdf_road_primary_union, how='difference', keep_geom_type=True)
-        gdf_seg_cut_by_primary_road = gdf_seg_cut_by_primary_road[gdf_seg_cut_by_primary_road.geometry.type.isin(["Polygon", "MultiPolygon"])]
-        gdf_seg_output_tmp = pd.concat([gdf_seg_cut_by_primary_road[fields_to_get_list], gdf_main_road_primary[fields_to_get_list]], ignore_index=True)
+        if not gdf_main_road_primary.geometry.isna().all():
+            road_primary_union = unary_union(gdf_main_road_primary.geometry)
+            gdf_road_primary_union = gpd.GeoDataFrame(geometry=[road_primary_union], crs=gdf_main_road_primary.crs)
+            gdf_seg_output_tmp = gdf_seg_output_tmp[gdf_seg_output_tmp.geometry.type.isin(["Polygon", "MultiPolygon"])]
+            gdf_seg_output_tmp["geometry"] = gdf_seg_output_tmp.geometry.apply(lambda geom: unary_union(geom) if geom.type == 'MultiPolygon' else geom)
+            gdf_road_primary_union[FIELD_FID] = gdf_road_primary_union.index
+            gdf_road_primary_union = gdf_road_primary_union.explode(index_parts=False).reset_index(drop=True)
+            gdf_seg_output_tmp[FIELD_FID] = gdf_seg_output_tmp.index
+            gdf_seg_output_tmp = gdf_seg_output_tmp.explode(index_parts=False).reset_index(drop=True)
+            gdf_seg_cut_by_primary_road = gpd.overlay(gdf_seg_output_tmp, gdf_road_primary_union, how='difference', keep_geom_type=True)
+            gdf_seg_cut_by_primary_road = gdf_seg_cut_by_primary_road[gdf_seg_cut_by_primary_road.geometry.type.isin(["Polygon", "MultiPolygon"])]
+            gdf_seg_output_tmp = pd.concat([gdf_seg_cut_by_primary_road[fields_to_get_list], gdf_main_road_primary[fields_to_get_list]], ignore_index=True)
 
     # Re-nettoyer les polygones
     gdf_seg_output_tmp[FIELD_AREA] = gdf_seg_output_tmp.geometry.area
@@ -1032,8 +1035,12 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     gdf_seg_output_clean = gdf_seg_output_clean.set_crs(epsg=epsg, inplace=False)
     gdf_seg_output_clean.to_file(vector_seg_output_temp, driver=format_vector)
 
+    # Découpage sur l'emprise
+    vector_seg_output_temp_cut = path_folder_val_tmp + os.sep + os.path.basename(os.path.splitext(vector_seg_output)[0]) + SUFFIX_TEMP + SUFFIX_CUT + extension_vector
+    cutVectorAll(emprise_vector, vector_seg_output_temp, vector_seg_output_temp_cut, format_vector, overwrite)
+
     # Correction des erreurs topologiques en SQL
-    correctTopology_Postgis(vector_seg_output_temp, vector_seg_output, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log="", format_vector=format_vector)
+    correctTopology_Postgis(vector_seg_output_temp_cut, vector_seg_output, epsg, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, path_time_log="", format_vector=format_vector)
 
     if debug >= 1:
         print(bold + green + "Fin des calculs" + endC)
@@ -1043,6 +1050,8 @@ def segPolygonsMerging(path_base_folder,  emprise_vector, raster_data_input, ras
     if not save_results_intermediate :
         if os.path.exists(path_folder_val_tmp):
             deleteDir(path_folder_val_tmp)
+        if os.path.isfile(vector_seg_output_temp_cut) :
+            removeVectorFile(vector_seg_output_temp_cut, format_vector)
         if os.path.isfile(vector_seg_output_temp) :
             removeVectorFile(vector_seg_output_temp, format_vector)
         if os.path.isfile(vector_water_temp):
@@ -1059,7 +1068,7 @@ if __name__ == '__main__':
 
     BASE_FOLDER = "/mnt/RAM_disk/INTEGRATION"
     emprise_vector =  "/mnt/RAM_disk/INTEGRATION/emprise/Emprise_Toulouse_Metropole.shp"
-    raster_data_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif"
+    raster_ocs_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/OCS_2023_cut.tif"
     raster_build_height_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/builds_height.tif"
     vector_roads_input = "/mnt/RAM_disk/INTEGRATION/create_data/result/all_roads.shp"
     vector_roads_main_input = ""
@@ -1071,7 +1080,7 @@ if __name__ == '__main__':
     segPolygonsMerging(
         path_base_folder = BASE_FOLDER,
         emprise_vector = emprise_vector,
-        raster_data_input = raster_data_input,
+        raster_ocs_input = raster_ocs_input,
         raster_build_height_input = raster_build_height_input,
         vector_roads_main_input = vector_roads_main_input,
         vector_water_area_input = vector_water_area_input,
@@ -1079,6 +1088,7 @@ if __name__ == '__main__':
         vector_seg_output = vector_seg_output,
         threshold_area_poly_urban = 40000,
         threshold_area_poly_rural = 80000,
+        urban_class_list = ["1", "2", "3", "4"],
         no_data_value=0,
         epsg=2154,
         server_postgis = "localhost",

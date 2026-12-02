@@ -20,7 +20,10 @@ Date de creation : 25/01/2024
 ----------
 Histoire :
 ----------
-Origine : Fonction qui à pour but la segmentation morphologique du tissu urbain, suite au stage de Levis Antonetti (Tuteurs: Aurélien Mure, Gilles Fouvet).
+Origine : Fonction qui à pour but la segmentation morphologique du tissu urbain, suite aux stages de :
+          Levis Antonetti (2023)
+          Lisa Destrade (2025)
+          Tuteurs: Aurélien Mure, Gilles Fouvet.
 
 -----------------------------------------------------------------------------------------------------
 Modifications
@@ -33,6 +36,7 @@ from __future__ import print_function
 import os, sys, glob, copy, string, time, shutil, numpy, argparse
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC,displayIHM
 from Lib_log import timeLine
+from Lib_file import deleteDir
 from CreateDataIndicateurPseudoRGB import createDataIndicateurPseudoRGB
 from SLICsegmentation import processingSLIC, DEFAULT_PARAMETERS_SLIC
 from SegPostProcessing import segPostProcessing
@@ -46,7 +50,7 @@ debug = 2
 ###########################################################################################################################################
 # FONCTION processSegmentationUrbanMorpho()                                                                                               #
 ###########################################################################################################################################
-def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vectors_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OCS_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output, vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg_output, vector_file_seg_algo, vector_file_seg_post, vector_file_seg_output, optimize_slic_parameters=True, road_importance_field="IMPORTANCE", road_importance_threshold=4, road_importance_threshold_sup=2, road_width_field="LARGEUR", road_nature_field="NATURE", railway_nature_field="NATURE", railway_importance_values="Principale", buffer_size_skeleton=35.0, extension_length_lines=20,  min_area_water_area=50000.0, threshold_area_poly_urban=40000.0, threshold_area_poly_rural=80000.0, project_encoding="latin1", server_postgis="localhost", port_number=5433, user_postgis="postgres", password_postgis="postgres", database_postgis="cutbylines", schema_postgis="public", resolution=5, no_data_value=0, epsg=2154, format_raster='GTiff', format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log="", save_results_intermediate=False, overwrite=True) :
+def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vectors_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OCS_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output, vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg_output, vector_file_seg_algo, vector_file_seg_post, vector_file_seg_output, optimize_slic_parameters=True, road_importance_field="IMPORTANCE", road_importance_threshold=4, road_importance_threshold_sup=2, road_width_field="LARGEUR", road_nature_field="NATURE", railway_nature_field="NATURE", railway_importance_values="Principale", buffer_size_skeleton=35.0, extension_length_lines=20,  min_area_water_area=50000.0, threshold_area_poly_urban=40000.0, threshold_area_poly_rural=80000.0, urban_class_list=["1", "2", "3", "4"], project_encoding="latin1", server_postgis="localhost", port_number=5433, user_postgis="postgres", password_postgis="postgres", database_postgis="cutbylines", schema_postgis="public", resolution=5, no_data_value=0, epsg=2154, format_raster='GTiff', format_vector='ESRI Shapefile', extension_raster=".tif", extension_vector=".shp", path_time_log="", save_results_intermediate=False, overwrite=True) :
 
     """
     # ROLE:
@@ -89,6 +93,7 @@ def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, 
     #     min_area_water_area (float) : seuil minimale pour les surfaces d'eau (par défaut : 50000.0).
     #     threshold_area_poly_urban (float) : seuil de surface des polygones pour les zones urbaines (par défaut : 40000.0).
     #     threshold_area_poly_rural (float) : seuil de surface des polygones pour les zones rurales (par défaut : 80000.0).
+    #     urban_class_list (str) : liste des classes urbaines de l'OCS (par défaut : ["1", "2", "3", "4"]).
     #     project_encoding : encodage des fichiers d'entrés
     #     server_postgis : nom du serveur postgis
     #     port_number : numéro du port pour le serveur postgis
@@ -150,6 +155,7 @@ def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, 
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "min_area_water_area : " + str(min_area_water_area))
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "threshold_area_poly_urban : " + str(threshold_area_poly_urban))
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "threshold_area_poly_rural : " + str(threshold_area_poly_rural))
+        print(cyan + "processSegmentationUrbanMorpho() : " + endC + "urban_class_list : " + str(urban_class_list))
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "project_encoding : " + str(project_encoding))
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "server_postgis : " + str(server_postgis))
         print(cyan + "processSegmentationUrbanMorpho() : " + endC + "port_number : " + str(port_number))
@@ -271,6 +277,7 @@ def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, 
                        vector_file_seg_output,
                        threshold_area_poly_urban,
                        threshold_area_poly_rural,
+                       urban_class_list,
                        no_data_value,
                        epsg,
                        server_postgis,
@@ -288,6 +295,9 @@ def processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, 
                        save_results_intermediate,
                        overwrite
                        )
+
+    if not save_results_intermediate:
+        deleteDir(base_folder)
 
     # Mise à jour du Log
     print(bold + green + "## END : SEGMENTATION  URBAN  MORPHOLOGY" + endC)
@@ -394,6 +404,7 @@ def main(gui=False):
     parser.add_argument('-mwa', '--min_area_water_area', default=50000.0, help="Option : min water area in meter². By default : 50000.0.", type=float, required=False)
     parser.add_argument('-tapu', '--threshold_area_poly_urban', default=40000.0, help="Option : max polygon area in urban zone in meter². By default : 40000.0.", type=float, required=False)
     parser.add_argument('-tapr', '--threshold_area_poly_rural', default=80000.0, help="Option : max polygon area in rural zone in meter². By default : 80000.0.", type=float, required=False)
+    parser.add_argument('-ucl', '--urban_class_list', default=["1", "2", "3", "4"], nargs="+", help="Option : urban classes list from land cover. By default : 1 2 3 4.", type=str, required=False)
     parser.add_argument('-pe','--project_encoding', default="latin1",help="Project encoding.", type=str, required=False)
     parser.add_argument('-serv','--server_postgis', default="localhost",help="Postgis serveur name or ip.", type=str, required=False)
     parser.add_argument('-port','--port_number', default=5433,help="Postgis port number.", type=int, required=False)
@@ -595,6 +606,10 @@ def main(gui=False):
     if args.threshold_area_poly_rural != None :
         threshold_area_poly_rural = args.threshold_area_poly_rural
 
+   # Récupération de la liste des classes OCS urbaines
+    if args.urban_class_list != None :
+        urban_class_list = args.urban_class_list
+
     # Récupération de l'encodage des fichiers
     if args.project_encoding != None :
         project_encoding = args.project_encoding
@@ -706,6 +721,7 @@ def main(gui=False):
         print(cyan + "UrbanMorphologySegmentation : " + endC + "min_area_water_area : " + str(min_area_water_area) + endC)
         print(cyan + "UrbanMorphologySegmentation : " + endC + "threshold_area_poly_urban : " + str(threshold_area_poly_urban) + endC)
         print(cyan + "UrbanMorphologySegmentation : " + endC + "threshold_area_poly_rural : " + str(threshold_area_poly_rural) + endC)
+        print(cyan + "UrbanMorphologySegmentation : " + endC + "urban_class_list : " + str(urban_class_list) + endC)
         print(cyan + "UrbanMorphologySegmentation : " + endC + "project_encoding : " + str(project_encoding) + endC)
         print(cyan + "UrbanMorphologySegmentation : " + endC + "server_postgis : " + str(server_postgis) + endC)
         print(cyan + "UrbanMorphologySegmentation : " + endC + "port_number : " + str(port_number) + endC)
@@ -728,7 +744,7 @@ def main(gui=False):
     # EXECUTION DE LA FONCTION
 
     # execution de la fonction pour une image
-    processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vectors_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OCS_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output, vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg, vector_file_seg_algo, vector_file_seg_post, vector_file_seg_output, optimize_slic_parameters, road_importance_field, road_importance_threshold, road_importance_threshold_sup, road_width_field, road_nature_field, railway_nature_field, railway_importance_values, buffer_size_skeleton, extension_length_lines, min_area_water_area, threshold_area_poly_urban, threshold_area_poly_rural, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, resolution, no_data_value, epsg, format_raster, format_vector, extension_raster, extension_vector, path_time_log, save_results_intermediate, overwrite)
+    processSegmentationUrbanMorpho(base_folder, emprise_vector, OCS_file_input, QML_file_input, vectors_road_input_list, vectors_railway_input_list, vectors_build_input_list, vectors_water_area_input_list, sql_exp_road_list, sql_exp_railway_list, sql_exp_build_list, sql_exp_water_list, OCS_file_output, pseudoRGB_file_output, raster_build_height_output, vector_roads_output, vector_roads_main_output, vector_waters_area_output, vector_line_skeleton_main_roads_output, vector_roads_pres_seg, vector_file_seg_algo, vector_file_seg_post, vector_file_seg_output, optimize_slic_parameters, road_importance_field, road_importance_threshold, road_importance_threshold_sup, road_width_field, road_nature_field, railway_nature_field, railway_importance_values, buffer_size_skeleton, extension_length_lines, min_area_water_area, threshold_area_poly_urban, threshold_area_poly_rural, urban_class_list, project_encoding, server_postgis, port_number, user_postgis, password_postgis, database_postgis, schema_postgis, resolution, no_data_value, epsg, format_raster, format_vector, extension_raster, extension_vector, path_time_log, save_results_intermediate, overwrite)
 
 # ================================================
 

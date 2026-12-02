@@ -46,7 +46,7 @@ from shapely.geometry import MultiLineString, LineString, MultiPolygon, Polygon
 # Intern libs
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC
 from Lib_file import removeVectorFile, deleteDir
-from Lib_vector import updateIndexVector
+from Lib_vector import updateIndexVector, cutVectorAll
 from Lib_vector2 import isVectorFileEmpty, explodeMultiGdf
 
 from PolygonsMerging import mergeSmallPolygons, FIELD_FID, FIELD_AREA, FIELD_IS_ROAD, FIELD_ORG_ID, FIELD_ORG_ID_LIST, THRESHOLD_VERY_SMALL_AREA, THRESHOLD_AREA_POLY_URBAN
@@ -415,7 +415,13 @@ def segPostProcessing(path_base_folder,  emprise_vector, vector_seg_road_input, 
 
     # Mixer les Segmentations issues des routes et de l'algo de segmentation
     vector_seg_combined_output = os.path.splitext(vector_seg_input)[0] + SUFFIX_COMBINED + extension_vector
-    mixterSegmenationRoadsAndAlgo(vector_seg_input, vector_seg_road_input, vector_seg_combined_output, FIELD_FID, FIELD_AREA, THRESHOLD_AREA_POLY_URBAN, epsg, format_vector)
+
+    # Merger les deux segmentation si la segmentation route n'est pas vide
+    gdf_seg_roads = gpd.read_file(vector_seg_road_input)
+    if not gdf_seg_roads[gdf_seg_roads.geometry.notnull() & (~gdf_seg_roads.geometry.is_empty)].empty:
+        mixterSegmenationRoadsAndAlgo(vector_seg_input, vector_seg_road_input, vector_seg_combined_output, FIELD_FID, FIELD_AREA, THRESHOLD_AREA_POLY_URBAN, epsg, format_vector)
+    else :
+        cutVectorAll(emprise_vector, vector_seg_input, vector_seg_combined_output, format_vector, overwrite)
 
     if debug >= 1:
         print(cyan + "segPostProcessing() : " + endC + "Résultat de la segmentation en polygones par  fusion segmentation des routes et algo de segmentation fichier de sortie :", vector_seg_combined_output)
