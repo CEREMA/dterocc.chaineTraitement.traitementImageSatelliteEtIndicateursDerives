@@ -30,7 +30,7 @@ import os, argparse
 from osgeo import ogr
 from Lib_display import bold,red,green,yellow,blue,magenta,cyan,endC,displayIHM
 from Lib_file import cleanTempData, deleteDir, removeFile, removeVectorFile
-from Lib_grass import initializeGrass, connectionGrass, importVectorOgr2Grass, exportVectorOgr2Grass, importRasterGdal2Grass, pointsAlongPolylines, sampleRasterUnderPoints
+from Lib_grass import initializeGrass, importVectorOgr2Grass, exportVectorOgr2Grass, importRasterGdal2Grass, pointsAlongPolylines, sampleRasterUnderPoints
 from Lib_log import timeLine
 from Lib_raster import getEmpriseImage, getPixelWidthXYImage, rasterCalculator, cutImageByVector
 from Lib_saga import triangulationDelaunay
@@ -156,7 +156,7 @@ def classesOfWaterHeights(input_flooded_areas_vector, input_digital_elevation_mo
     # Préparation de GRASS
     xmin, xmax, ymin, ymax = getEmpriseImage(input_digital_elevation_model_file)
     pixel_width, pixel_height = getPixelWidthXYImage(input_digital_elevation_model_file)
-    grass_gisbase, grass_gisdb, grass_location, grass_mapset = initializeGrass(temp_directory, xmin, xmax, ymin, ymax, pixel_width, pixel_height, projection=epsg, gisbase=grass_gisbase, gisdb=grass_gisdb, location=grass_location, mapset=grass_mapset, clean_old=True, overwrite=overwrite)
+    grass_gisbase, grass_gisdb, grass_location, grass_mapset = initializeGrass(temp_directory, xmin, xmax, ymin, ymax, pixel_width, pixel_height, epsg, gisbase=grass_gisbase, gisdb=grass_gisdb, location=grass_location, mapset=grass_mapset, clean_old=True, overwrite=overwrite)
 
     # Gestion des classes de hauteurs d'eau
     thresholds_list = heights_classes.split(',')
@@ -266,9 +266,9 @@ def classesOfWaterHeights(input_flooded_areas_vector, input_digital_elevation_mo
         umc_list = 0
 
         if VECTORISATION == 'GRASS':
-            vectorizeGrassClassification(output_heights_classes_file, output_heights_classes_vector, name_column, [umc_list], False, True, True, input_flooded_areas_vector, True, path_time_log, expression="", format_vector=format_vector, extension_raster=extension_raster, extension_vector=extension_vector, save_results_intermediate=save_results_intermediate, overwrite=overwrite)
+            vectorizeGrassClassification(input_flooded_areas_vector, output_heights_classes_file, output_heights_classes_vector, name_column, [umc_list], False, True, True, True, path_time_log, expression="", format_vector=format_vector, extension_raster=extension_raster, extension_vector=extension_vector, save_results_intermediate=save_results_intermediate, overwrite=overwrite)
         else:
-            vectorizeClassification(output_heights_classes_file, output_heights_classes_vector, name_column, [umc_list], 2000, False, True, True, True, True, True, input_flooded_areas_vector, True, False, False, [0], path_time_log, expression="", format_vector=format_vector, extension_raster=extension_raster, extension_vector=extension_vector, save_results_intermediate=save_results_intermediate, overwrite=overwrite)
+            vectorizeClassification(input_flooded_areas_vector,output_heights_classes_file, output_heights_classes_vector, name_column, [umc_list], 2000, False, True, True, True, True, True, True, False, False, [0], path_time_log, expression="", format_vector=format_vector, extension_raster=extension_raster, extension_vector=extension_vector, save_results_intermediate=save_results_intermediate, overwrite=overwrite)
 
         print(cyan + "classesOfWaterHeights() : " + bold + green + "ETAPE 6/6 - Fin de la vectorisation des classes de hauteurs d'eau." + endC + '\n')
 
