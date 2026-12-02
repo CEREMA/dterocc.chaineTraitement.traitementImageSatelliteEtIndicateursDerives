@@ -24,13 +24,8 @@ from pylab import *
 import pandas as pd
 
 import six
-if six.PY2:
-    from PyQt4 import QtGui
-    from Tkinter import *
-    import argparseui
-else :
-    from PyQt5 import QtGui
-    from tkinter import *
+from PyQt5 import QtGui
+from tkinter import *
 
 debug = 1
 

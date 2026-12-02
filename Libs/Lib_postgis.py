@@ -659,7 +659,7 @@ def updateData(connection, table_name, column_name, new_value, condition):
 ########################################################################
 # FONCTION importVectorByOgr2ogr()                                     #
 ########################################################################
-def importVectorByOgr2ogr(database_name, vector_name, table_name, user_name='postgres', password='postgres', ip_host='localhost', num_port='5432', schema_name='public', epsg='2154', codage='UTF-8', geometry_type='GEOMETRY', geometry_name='geom', fid_name='fid', print_cmd=True):
+def importVectorByOgr2ogr(database_name, vector_name, table_name, user_name='postgres', password='postgres', ip_host='localhost', num_port='5432', schema_name='public', epsg='2154', codage='UTF-8', geometry_type='GEOMETRY', geometry_name='geom', fid_name='fid', ogr2ogr_more_parameters='', print_cmd=True):
     """
     # Rôle : importer des données vecteurs dans une base de données PostgreSQL (via ogr2ogr)
     # Paramètres en entrée :
@@ -676,6 +676,8 @@ def importVectorByOgr2ogr(database_name, vector_name, table_name, user_name='pos
     #   geometry_type : type de géométrie en entrée (POINT, LINESTRING, POLYGON...) (par défaut : 'GEOMETRY')
     #   geometry_name : nom du champ géométrie dans la table en sortie (par défaut : 'geom')
     #   fid_name : nom du champ de clé primaire qui sera créé dans la table en sortie (par défaut : 'fid')
+    #   ogr2ogr_more_parameters : ajout de paramètres ogr2ogr supplémentaires (par défaut : '')
+    #   print_cmd : affichage de la commande d'import ogr2ogr dans la console (par défaut : True)
     # Paramètre de retour :
     #   le nom de la table dans laquelle le fichier a été importé (modifié si ne respecte pas le regexp)
     """
@@ -694,8 +696,10 @@ def importVectorByOgr2ogr(database_name, vector_name, table_name, user_name='pos
     command = ""
     if codage != 'UTF-8':
         command += "PGCLIENTENCODING=%s " % (codage)
-    #command += "PG_USE_COPY=YES ogr2ogr -append -a_srs 'EPSG:%s' -f 'PostgreSQL' PG:'host=%s port=%s dbname=%s user=%s password=%s' %s -nln %s.%s -nlt GEOMETRY -lco LAUNDER=yes -lco GEOMETRY_NAME=geom" % (epsg, ip_host, num_port, database_name, user_name, password, vector_name, schema_name, table_name)
-    command += "ogr2ogr -overwrite -a_srs 'EPSG:%s' -f PostgreSQL PG:'host=%s port=%s dbname=%s user=%s password=%s' %s -nln %s.%s -nlt %s -lco GEOMETRY_NAME=%s -lco FID=%s --config PG_USE_COPY YES" % (epsg, ip_host, num_port, database_name, user_name, password, vector_name, schema_name, table_name, geometry_type, geometry_name, fid_name)
+    command += "ogr2ogr -overwrite -t_srs EPSG:%s -f PostgreSQL PG:'host=%s port=%s dbname=%s user=%s password=%s' %s -nln %s.%s -nlt %s -lco GEOMETRY_NAME=%s -lco FID=%s" % (epsg, ip_host, num_port, database_name, user_name, password, vector_name, schema_name, table_name, geometry_type, geometry_name, fid_name)
+    if ogr2ogr_more_parameters != '':
+        command += " %s" % ogr2ogr_more_parameters
+    command += " --config PG_USE_COPY YES"
 
     try:
         if debug>=3 and print_cmd:
@@ -725,6 +729,8 @@ def exportVectorByOgr2ogr(database_name, vector_name, table_name, user_name='pos
     #   num_port : numéro de port du serveur PostgreSQL (par défaut : '5432')
     #   schema_name : nom du schema à utiliser (par défaut : 'public')
     #   format_type : format d'export des données (par défaut : 'ESRI Shapefile')
+    #   ogr2ogr_more_parameters : ajout de paramètres ogr2ogr supplémentaires (par défaut : '')
+    #   print_cmd : affichage de la commande d'export ogr2ogr dans la console (par défaut : True)
     """
 
     # Commande d'export avec ogr2ogr
@@ -920,17 +926,18 @@ def importDataCSV(connection, csv_name, table_name, columns_table_dico, delimite
 ########################################################################
 # FONCTION exportDataCSV()                                             #
 ########################################################################
-def exportDataCSV(connection, table_name, csv_name, delimiter=";"):
+def exportDataCSV(connection, table_name, csv_name, schema_name="public", delimiter=";"):
     """
     # Rôle : exporter des données d'une base de données en .csv
     # Paramètres en entrée :
     #   connection : laissez tel quel, récupère les informations de connexion à la base de données
     #   table_name : nom de la table contenant les données à exporter
     #   csv_name : nom du fichier (.csv) complet qui sera exporté
+    #   schema_name : nom du schéma dans lequel travailler (par défaut : 'public')
     #   delimiter : séparateur de texte du fichier .csv (par défaut : ';')
     """
 
-    columns_list = getAllColumns(connection, table_name, print_result=False)
+    columns_list = getAllColumns(connection, schema_name, table_name, print_result=False)
     data_read = readTable(connection, table_name)
     with open(csv_name, 'w') as f:
         writer = csv.writer(f, delimiter=delimiter)
@@ -1066,7 +1073,7 @@ def getAllDatabases(user_name='postgres', password='postgres', ip_host='localhos
 
     connection = psycopg2.connect(dbname='postgres', user=user_name, password=password, host=ip_host, port=num_port)
     cursor = connection.cursor()
-    query = "SELECT datname FROM pg_catalog.pg_database;"
+    query = "SELECT datname FROM pg_database ORDER BY datname;"
     cursor.execute(query)
     databases_raw_list = cursor.fetchall()
     closeConnection(connection)
@@ -1074,7 +1081,7 @@ def getAllDatabases(user_name='postgres', password='postgres', ip_host='localhos
     if print_result:
         print(bold + "Liste des bases de données du serveur '%s' :" % (ip_host) + endC)
     databases_list = []
-    for row in sorted(databases_raw_list):
+    for row in databases_raw_list:
         if print_result:
             print("    %s" % (row))
         databases_list.append(row[0])
@@ -1095,14 +1102,14 @@ def getAllSchemas(connection, print_result=True):
     """
 
     cursor = connection.cursor()
-    query = "SELECT nspname FROM pg_catalog.pg_namespace;"
+    query = "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name;"
     cursor.execute(query)
     schemas_raw_list = cursor.fetchall()
 
     if print_result:
         print(bold + "Liste des schémas de la base de données de connexion" + endC)
     schemas_list = []
-    for row in sorted(schemas_raw_list):
+    for row in schemas_raw_list:
         if print_result:
             print("    %s" % (row))
         schemas_list.append(row[0])
@@ -1124,14 +1131,14 @@ def getAllTables(connection, schema_name, print_result=True):
     """
 
     cursor = connection.cursor()
-    query = "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = '%s';" % (schema_name)
+    query = "SELECT table_name FROM information_schema.tables WHERE table_schema = '%s' AND table_type = 'BASE TABLE' ORDER BY table_name;" % (schema_name)
     cursor.execute(query)
     tables_raw_list = cursor.fetchall()
 
     if print_result:
         print(bold + "Liste des tables du schéma '%s' :" % (schema_name) + endC)
     tables_list = []
-    for row in sorted(tables_raw_list):
+    for row in tables_raw_list:
         if print_result:
             print("    %s" % (row))
         tables_list.append(row[0])
@@ -1141,11 +1148,12 @@ def getAllTables(connection, schema_name, print_result=True):
 ########################################################################
 # FONCTION getAllColumns()                                             #
 ########################################################################
-def getAllColumns(connection, table_name, print_result=True):
+def getAllColumns(connection, schema_name, table_name, print_result=True):
     """
     # Rôle : lister les colonnes d'une table
     # Paramètres en entrée :
     #   connection : laissez tel quel, récupère les informations de connexion à la base de données
+    #   schema_name : nom du schéma dans lequel travailler
     #   table_name : nom de la table dans laquelle afficher les colonnes
     #   print_result : afficher le résultat directement dans la console (par défaut, True)
     # Paramètre de retour :
@@ -1153,14 +1161,14 @@ def getAllColumns(connection, table_name, print_result=True):
     """
 
     cursor = connection.cursor()
-    query = "SELECT attname FROM pg_attribute WHERE attrelid = '%s'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum;" % (table_name)
+    query = "SELECT column_name FROM information_schema.columns WHERE table_schema = '%s' AND table_name = '%s' ORDER BY ordinal_position;" % (schema_name, table_name)
     cursor.execute(query)
     columns_raw_list = cursor.fetchall()
 
     if print_result:
         print(bold + "Liste des colonnes de la table '%s' :" % (table_name) + endC)
     columns_list = []
-    for row in sorted(columns_raw_list):
+    for row in columns_raw_list:
         if print_result:
             print("    %s" % (row))
         columns_list.append(row[0])
@@ -1247,7 +1255,7 @@ def topologyCorrections(connection, table_name, geom_field='geom'):
 ########################################################################
 # FONCTION cutPolygonesByLines()                                       #
 ########################################################################
-def cutPolygonesByLines(connection, input_polygones_table, input_lines_table, output_polygones_table, geom_field='geom'):
+def cutPolygonesByLines(connection, input_polygones_table, input_lines_table, output_polygones_table, schema_name="public", geom_field='geom'):
     """
     # Rôle : découpage de (multi)polygones par des (multi)lignes
     # Paramètres en entrée :
@@ -1255,11 +1263,12 @@ def cutPolygonesByLines(connection, input_polygones_table, input_lines_table, ou
     #   input_polygones_table : nom de la table polygones à découper
     #   input_lines_table : nom de la table lignes de découpe
     #   output_polygones_table : nom de la table polygones découpés
+    #   schema_name : nom du schéma dans lequel travailler (par défaut, 'public')
     #   geom_field : nom du champ de géométrie (par défaut, 'geom')
     """
 
     # Récupération des champs de la table polygones
-    fields_list = getAllColumns(connection, input_polygones_table, print_result=False)
+    fields_list = getAllColumns(connection, schema_name, input_polygones_table, print_result=False)
     fields_txt = ""
     for field in fields_list:
         if field != geom_field:
@@ -1285,7 +1294,7 @@ def cutPolygonesByLines(connection, input_polygones_table, input_lines_table, ou
 ########################################################################
 # FONCTION cutPolygonesByPolygones()                                   #
 ########################################################################
-def cutPolygonesByPolygones(connection, input_polygones_table, input_polygones_cutting_table, output_polygones_table, geom_field='geom', nb_cpus:int=30):
+def cutPolygonesByPolygones(connection, input_polygones_table, input_polygones_cutting_table, output_polygones_table, schema_name="public", geom_field='geom', nb_cpus:int=30):
     """
     # Rôle : découpage de (multi)polygones par des (multi)polygones
     # Paramètres en entrée :
@@ -1293,11 +1302,12 @@ def cutPolygonesByPolygones(connection, input_polygones_table, input_polygones_c
     #   input_polygones_table : nom de la table polygones à découper
     #   input_polygones_cutting_table : nom de la table de polygones de découpe
     #   output_polygones_table : nom de la table polygones découpés
+    #   schema_name : nom du schéma dans lequel travailler (par défaut, 'public')
     #   geom_field : nom du champ de géométrie (par défaut, 'geom')
     """
 
     # Récupération des champs de la table polygones
-    fields_list = getAllColumns(connection, input_polygones_table, print_result=False)
+    fields_list = getAllColumns(connection, schema_name, input_polygones_table, print_result=False)
     fields_txt = ""
     for field in fields_list:
         if field != geom_field:
@@ -1475,69 +1485,6 @@ def removeOverlaps(connection, table_name, fid_field="fid", geom_field="geom", m
 
     return 0
 
-########################################################################
-# FONCTION coverageSimplify()                                          #
-########################################################################
-def coverageSimplify(connection, table_name_input, table_name_output, field_list=[], geom_field="geom", tolerance=1):
-    """
-    !!! ATTENTION en cours de développement : peut supprimer des entités (transformées en trou) ou en ajouter (issues de trou) !!!
-    # Rôle : simplification des géométries en conservant les frontières entre polygones
-    # Doc : https://trac.osgeo.org/postgis/wiki/UsersWikiSimplifyPreserveTopology
-    # Paramètres en entrée :
-    #   connection : récupère les informations de connexion à la base de données
-    #   table_name_input : nom de la table en entrée
-    #   table_name_output : nom de la table en sortie
-    #   field_list : liste des champs attributaires à conserver en sortie (par défaut, tous les champs sont conservés)
-    #   geom_field : champ de géométrie (par défaut, "geom")
-    #   tolerance : niveau de tolérance de simplification, issue de la fonction ST_SimplifyPreserveTopology de PostGIS (par défaut : 1)
-    """
-
-    if field_list == []:
-        field_list = getAllColumns(connection, table_name_input, print_result=False)
-    field_list = [item for item in field_list if item != geom_field]
-
-    field_list_str, field_list_str_bis = "", ""
-    for field in field_list:
-        field_list_str += "%s, " % field
-        field_list_str_bis += "p.%s, " % field
-
-    try:
-        query = """
-        DROP TABLE IF EXISTS %s CASCADE;
-        CREATE TABLE %s AS
-            WITH poly AS (
-                SELECT %s, (ST_Dump(%s)).*
-                FROM %s
-            )
-            SELECT %s, baz.%s
-            FROM (
-                SELECT (ST_Dump(ST_Polygonize(DISTINCT %s))).geom AS %s
-                FROM (
-                    SELECT (ST_Dump(ST_SimplifyPreserveTopology(ST_LineMerge(ST_Union(%s)), %s))).geom AS %s
-                    FROM (
-                        SELECT ST_ExteriorRing((ST_DumpRings(%s)).geom) AS %s
-                        FROM poly
-                    ) AS foo
-                ) AS bar
-            ) AS baz,
-            poly AS p
-            WHERE ST_Intersects(p.%s, baz.%s)
-            AND ST_Area(ST_Intersection(p.%s, baz.%s))/ST_Area(baz.%s) > 0.5;
-        """ % (table_name_output, table_name_output, field_list_str[:-2], geom_field, table_name_input, field_list_str_bis[:-2], geom_field, geom_field, geom_field, geom_field, tolerance, geom_field, geom_field, geom_field, geom_field, geom_field, geom_field, geom_field, geom_field)
-
-        if debug >= 3:
-            print(query)
-        executeQuery(connection, query)
-
-    except psycopg2.DatabaseError as err:
-        if connection:
-            connection.rollback()
-        e = "OS error: {0}".format(err)
-        print(bold + red + "coverageSimplify() : Error %s - Impossible de simplifier la géométrie de la table %s" % (e, table_name_input) + endC, file=sys.stderr)
-        return -1
-
-    return 0
-
 ###########################################################################################################################################
 # FONCTION cutPolygonesByLines_Postgis()                                                                                                  #
 ###########################################################################################################################################
@@ -1608,7 +1555,7 @@ def cutPolygonesByLines_Postgis(vector_lines_input, vector_poly_input, vector_po
     connection = openConnection(database_postgis, user_name=user_postgis, password=password_postgis, ip_host=server_postgis, num_port=str(port_number), schema_name=schema_postgis)
 
     # Decoupage des polgones
-    cutPolygonesByLines(connection, input_polygons_table, input_lignes_table, output_polygones_table, geom_field='geom')
+    cutPolygonesByLines(connection, input_polygons_table, input_lignes_table, output_polygones_table, schema_name=schema_postgis, geom_field='geom')
 
     # Déconnexion de la base de données, pour éviter les conflits d'accès
     closeConnection(connection)
@@ -1699,7 +1646,7 @@ def cutPolygonesByPolygones_Postgis(vector_poly_cut_input, vector_poly_input, ve
     connection = openConnection(database_postgis, user_name=user_postgis, password=password_postgis, ip_host=server_postgis, num_port=str(port_number), schema_name=schema_postgis)
 
     # Decoupage des polgones
-    cutPolygonesByPolygones(connection, input_polygons_table, input_poly_cut_table, output_polygones_table, geom_field='geom')
+    cutPolygonesByPolygones(connection, input_polygons_table, input_poly_cut_table, output_polygones_table, schema_name=schema_postgis, geom_field='geom')
 
     # Déconnexion de la base de données, pour éviter les conflits d'accès
     closeConnection(connection)
@@ -1894,16 +1841,17 @@ def removeOverlaps_Postgis(vector_input, vector_output, database_postgis="remove
 ###########################################################################################################################################
 # FUNCTION coverageSimplify_Postgis                                                                                                       #
 ###########################################################################################################################################
-def coverageSimplify_Postgis(vector_input, vector_output, database_postgis="coveragesimplify", user_postgis="postgres", password_postgis="postgres", server_postgis="localhost", port_number=5432, schema_postgis="public", epsg=2154, project_encoding="UTF-8", geometry_type="GEOMETRY", geometry_name="geom", fid_name="fid", format_vector="ESRI Shapefile", ogr2ogr_more_parameters="", field_list=[], tolerance=1, path_time_log=""):
+def coverageSimplify_Postgis(vector_input, vector_output, field_list=[], tolerance=1, database_postgis="coveragesimplify", user_postgis="postgres", password_postgis="postgres", server_postgis="localhost", port_number=5432, schema_postgis="public", epsg=2154, project_encoding="UTF-8", geometry_type="GEOMETRY", geometry_name="geom", fid_name="fid", format_vector="ESRI Shapefile", ogr2ogr_more_parameters="", path_time_log=""):
     """
-    !!! ATTENTION fonction coverageSimplify() en cours de développement !!!
     # ROLE:
-    #     Simplifier les géométries en conservant les frontières entre polygones du fichier vecteur en traitement sous postgis
+    #     Simplifier les géométries en conservant les frontières entre polygones du fichier vecteur en traitement sous PostGIS
     #
     # ENTREES DE LA FONCTION :
-    #     vector_input: le vecteur d'entrée à corriger
-    #     vector_output: le vecteur de sortie corrigé
-    #     database_postgis : nom de la base de données (par défaut : 'removeoverlaps')
+    #     vector_input : le vecteur d'entrée à corriger
+    #     vector_output : le vecteur de sortie corrigé
+    #     field_list : liste des champs attributaires à conserver en sortie (par défaut, tous les champs sont conservés)
+    #     tolerance : niveau de tolérance de simplification, issue de la fonction ST_CoverageSimplify de PostGIS (par défaut : 1)
+    #     database_postgis : nom de la base de données (par défaut : 'coveragesimplify')
     #     user_postgis : nom d'utilisateur du serveur PostgreSQL (par défaut : 'postgres')
     #     password_postgis : mot de passe du serveur PostgreSQL (par défaut : 'postgres')
     #     server_postgis : adresse IP du serveur PostgreSQL (par défaut : 'localhost')
@@ -1916,8 +1864,6 @@ def coverageSimplify_Postgis(vector_input, vector_output, database_postgis="cove
     #     fid_name : nom du champ de clé primaire (par défaut : 'fid')
     #     format_type : format d'export des données (par défaut : 'ESRI Shapefile')
     #     ogr2ogr_more_parameters : paramètres supplémentires pour l'export ogr2ogr (par défaut : '')
-    #     field_list : liste des champs attributaires à conserver en sortie (par défaut, tous les champs sont conservés)
-    #     tolerance : niveau de tolérance de simplification, issue de la fonction ST_SimplifyPreserveTopology de PostGIS (par défaut : 1)
     #     path_time_log : le fichier de log de sortie
     #
     # SORTIES DE LA FONCTION :
@@ -1932,6 +1878,8 @@ def coverageSimplify_Postgis(vector_input, vector_output, database_postgis="cove
         print(bold + green + "coverageSimplify_Postgis() : Variables dans la fonction" + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "vector_input : " + str(vector_input) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "vector_output : " + str(vector_output) + endC)
+        print(cyan + "coverageSimplify_Postgis() : " + endC + "field_list : " + str(field_list) + endC)
+        print(cyan + "coverageSimplify_Postgis() : " + endC + "tolerance : " + str(tolerance) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "database_postgis : " + str(database_postgis) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "user_postgis : " + str(user_postgis) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "password_postgis : " + str(password_postgis) + endC)
@@ -1945,10 +1893,9 @@ def coverageSimplify_Postgis(vector_input, vector_output, database_postgis="cove
         print(cyan + "coverageSimplify_Postgis() : " + endC + "fid_name : " + str(fid_name) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "format_vector : " + str(format_vector) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "ogr2ogr_more_parameters : " + str(ogr2ogr_more_parameters) + endC)
-        print(cyan + "coverageSimplify_Postgis() : " + endC + "field_list : " + str(field_list) + endC)
-        print(cyan + "coverageSimplify_Postgis() : " + endC + "tolerance : " + str(tolerance) + endC)
         print(cyan + "coverageSimplify_Postgis() : " + endC + "path_time_log : " + str(path_time_log) + endC)
 
+    # Gestion des noms de tables
     table_name_input = os.path.splitext(os.path.basename(vector_input))[0].lower()
     table_name_output = os.path.splitext(os.path.basename(vector_output))[0].lower()
 
@@ -1961,8 +1908,30 @@ def coverageSimplify_Postgis(vector_input, vector_output, database_postgis="cove
     # Connexion à la base de données
     connection = openConnection(database_postgis, user_name=user_postgis, password=password_postgis, ip_host=server_postgis, num_port=str(port_number), schema_name=schema_postgis)
 
+    # Gestion des noms de champs
+    if field_list == []:
+        field_list = getAllColumns(connection, schema_postgis, table_name_input, print_result=False)
+    field_list = [field for field in field_list if field != geometry_name]
+    field_list_str = ""
+    for field in field_list:
+        field_list_str += f"{field}, "
+    field_list_str = field_list_str[:-2]
+
     # Simplification de la géométrie
-    coverageSimplify(connection, table_name_input, table_name_output, field_list=field_list, geom_field=geometry_name, tolerance=tolerance)
+    query = f"DROP TABLE IF EXISTS {table_name_output} CASCADE;\n"
+    query += f"CREATE TABLE {table_name_output} AS\n"
+    query += f"    SELECT {field_list_str}, ST_CoverageSimplify({geometry_name}, {tolerance}) OVER ()::GEOMETRY({geometry_type}, {epsg}) AS {geometry_name}\n"
+    query += f"    FROM {table_name_input};"
+    try:
+        if debug >= 3:
+            print(query)
+        executeQuery(connection, query)
+    except psycopg2.DatabaseError as err:
+        if connection:
+            connection.rollback()
+        e = "OS error: {0}".format(err)
+        print(bold + red + "coverageSimplify() : Error %s - Impossible de simplifier la géométrie de la table %s" % (e, table_name_input) + endC, file=sys.stderr)
+        return -1
 
     # Déconnexion de la base de données
     closeConnection(connection)

@@ -1457,3 +1457,60 @@ def createSCoWI(image_input, image_SCoWI_output, channel_order, codage="float"):
     print(cyan + "createSCoWI() : " + bold + green + "Create SCoWI file %s complete!" %(image_SCoWI_output) + endC)
 
     return
+
+#########################################################################
+# FONCTION createSFS()                                                  #
+#########################################################################
+def createSFS(image_pan_input, image_SFS_output, li_choice = [4], codage="float", debug = 0):
+    """
+    # Rôle : créé un fichier de texture Structural Features Set : Lenght (b1), Width (b2), PSI (b3), W-Mean (b4), Ratio (b5) et SD (b6)
+    #           à partir d'une fonction de l'otb et d'extraire uniquement la bande qui nous intéresse par la même occasion
+    # Paramètres :
+    #       image_pan_input : fichier image d'entrée panchromatique
+    #       image_SFS_output : fichier SFS de sortie allant de 1 à 6 bandes
+    #       li_choice : liste des bandes à garder. Par défaut [4] --> on garde la bande 4
+    #       codage : type de codage du fichier de sortie
+    #       debug : niveau de debug pour l'affichage des commentaires
+    """
+
+    print(cyan + "createSFS() : " + bold + green + "Début du calcul de texture SFS" + endC)
+    if len(li_choice) == 6 :
+        cmd_sfs = "otbcli_SFSTextureExtraction -in %s -channel 1 -out %s" %(image_pan_input, image_SFS_output)
+        exitCode = os.system(cmd_sfs)
+        if exitCode != 0:
+            print(command)
+            raise NameError(bold + red + "createSFS() : An error occured during otbcli_SFSTextureExtraction command. See error message above." + endC)
+    else :
+
+        # Utilisation d'un fichier temporaire pour le calcul de l'image SFS
+        repertory_output = os.path.dirname(image_SFS_output)
+        file_name = os.path.splitext(os.path.basename(image_SFS_output))[0]
+        extension = os.path.splitext(image_SFS_output)[1]
+        file_out_suffix_l = "_u"
+        l_file_tmp = repertory_output + os.sep + file_name + file_out_suffix_l + extension
+
+        cmd_sfs = "otbcli_SFSTextureExtraction -in %s -channel 1 -out %s" %(image_pan_input, l_file_tmp)
+        exitCode = os.system(cmd_sfs)
+        if exitCode != 0:
+            print(cmd_sfs)
+            raise NameError(bold + red + "createSFS() : An error occured during otbcli_SFSTextureExtraction command. See error message above." + endC)
+
+        # Préparation des bandes et donc des paramètres SFS à garder
+        cmd_export = "gdal_translate "
+        for el in li_choice :
+            cmd_export += " -b " + str(el)
+        cmd_export += " -a_nodata -1"
+        cmd_export += " " + l_file_tmp + " " + image_SFS_output
+        exitCode = os.system(cmd_export)
+        if exitCode != 0:
+            print(cmd_export)
+            raise NameError(bold + red + "createSFS() : An error occured during gdal_translate command. See error message above." + endC)
+
+        # Suppression du fichier temporaire
+        if os.path.exists(l_file_tmp):
+            os.remove(l_file_tmp)
+
+    print(cyan + "createSFS() : " + bold + green + "Calcul de la texture SFS est terminé"  + endC)
+
+    return
+

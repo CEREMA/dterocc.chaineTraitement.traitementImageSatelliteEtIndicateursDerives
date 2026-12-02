@@ -16,6 +16,7 @@
 
 # IMPORTS DIVERS
 import os, subprocess, platform, psutil, multiprocessing, threading ,ctypes, re, inspect
+import torch
 import six
 if six.PY2:
     from urllib import urlopen
@@ -196,6 +197,42 @@ def getNumberCPU():
     nb_cpu = multiprocessing.cpu_count()
     return nb_cpu
 
+#########################################################################
+# FONCTION setupDevice()                                                #
+#########################################################################
+def setupDevice(use_gpu=True, gpu_id=0):
+    """
+    # Rôle :
+    #     Configure et retourne le device  PyTorch (GPU ou CPU) à utiliser.
+    #     Bascule automatiquement sur CPU si le GPU
+    #     demandé n'est pas disponible.
+    #
+    # Paramètres en entrée :
+    #     use_gpu (bool) : True pour utiliser le GPU
+    #     gpu_id  (int)  : identifiant du GPU (défaut : 0)
+    #
+    # Paramètres en sortie :
+    #     torch.device : 'cuda:0' ou 'cpu'
+    """
+    if use_gpu:
+        os.environ["CUDA_DEVICE_ORDER"]    = "PCI_BUS_ID"
+        os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+
+        if torch.cuda.is_available():
+            device   = torch.device("cuda:0")
+            gpu_name = torch.cuda.get_device_name(0)
+            gpu_vram = (torch.cuda.get_device_properties(0).total_memory / 1e9)
+            print(cyan + "setupDevice() : " + endC + bold + green + f"GPU activé : {gpu_name}" + endC)
+            print(cyan + "setupDevice() : " + endC + f"VRAM       : {gpu_vram:.1f} GB")
+        else:
+            device = torch.device("cpu")
+            print(cyan + "setupDevice() : " + bold + yellow + f"GPU {gpu_id} non disponible " f"→ bascule sur CPU" + endC)
+    else:
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+        device = torch.device("cpu")
+        print(cyan + "setupDevice() : " + endC + "CPU activé")
+
+    return device
 #########################################################################
 # FONCTION killTreeProcess()                                            #
 #########################################################################

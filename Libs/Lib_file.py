@@ -15,6 +15,7 @@
 """
 
 import filecmp, os, sys, shutil, copy, glob, time, subprocess
+import geopandas as gpd
 from osgeo import ogr
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC
 
@@ -162,17 +163,21 @@ def removeVectorFile(del_vector_name, format_vector='ESRI Shapefile'):
     #      del_vector_name : Nom du fichier vecteur à supprimer
     #      format_vector : format du fichier vecteur (par defaut : format shapefile)
     """
-
-    # Récupération du driver
-    driver = ogr.GetDriverByName(format_vector)
-    # Supression du vecteur
-    if os.path.exists(del_vector_name):
-        driver.DeleteDataSource(del_vector_name)
+    if (format_vector=='ESRI Shapefile') :
+        # Récupération du driver
+        driver = ogr.GetDriverByName(format_vector)
+        # Supression du vecteur
+        if os.path.exists(del_vector_name):
+            driver.DeleteDataSource(del_vector_name)
+    else :
+        if os.path.exists(del_vector_name):
+            os.remove(del_vector_name)
     return
 
 #########################################################################
 # FONCTION copyVectorFile()                                             #
 #########################################################################
+'''
 def copyVectorFile(input_vector_name, output_vector_name, format_vector='ESRI Shapefile'):
     """
     #   Role : Copy de fichier vecteur
@@ -191,29 +196,88 @@ def copyVectorFile(input_vector_name, output_vector_name, format_vector='ESRI Sh
             driver.DeleteDataSource(output_vector_name)
         driver.CopyDataSource(data_source,output_vector_name)
         data_source.Destroy()
+
     else :
         print(bold + yellow + "Impossible de copier le fichier : " + input_vector_name + " . Fichier inexistant!" + endC)
     return
+'''
 
+def copyVectorFile(input_vector_name, output_vector_name, format_vector='ESRI Shapefile'):
+    """
+    #   Role : Copy de fichier vecteur
+    #   Paramètres :
+    #      input_vector_name : Nom du fichier vecteur à copier
+    #      output_vector_name : Nom du fichier vecteur de sortie recopié
+    #      format_vector : format du fichier vecteur (par defaut : format shapefile)
+    """
+    driver = ogr.GetDriverByName(format_vector)
+    if os.path.exists(input_vector_name):
+        data_source = driver.Open(input_vector_name, 0)
+        if data_source is None:
+            print(bold + red + "Impossible d'ouvrir le fichier : " + input_vector_name + endC)
+            return
+
+        if os.path.exists(output_vector_name):
+            driver.DeleteDataSource(output_vector_name)
+
+        # -----------------------------------------------------------------
+        # Pour un GPKG, le nom de la couche doit être explicitement défini
+        # -----------------------------------------------------------------
+        if format_vector == 'GPKG':
+            # Recuperation des couches de donnees
+            layer = data_source.GetLayer()
+            spatialRef = layer.GetSpatialRef()
+
+            # Recuperation de la projection
+            feature_input = layer.GetNextFeature()
+            geometry = feature_input.GetGeometryRef()
+            projection = geometry.GetSpatialReference().ExportToWkt()
+
+            len_index = len(projection)
+            last_index = projection.rfind('AUTHORITY["EPSG"')
+            epsg = 0
+            if last_index >= 0 :
+                epsg_txt_bis = projection[last_index:]
+                epsg_txt = epsg_txt_bis.split('"')[3]
+                epsg = int(epsg_txt)
+
+            layer_name = os.path.splitext(os.path.basename(output_vector_name))[0]
+            dataframe = gpd.read_file(input_vector_name)
+            dataframe.crs = 'epsg:' + str(epsg)
+            dataframe.to_file(output_vector_name, driver=format_vector, layer=layer_name)
+
+        else : # autres formats...
+            driver.CopyDataSource(data_source, output_vector_name)
+            data_source.Destroy()
+       
+    else:
+        print(bold + yellow + "Impossible de copier le fichier : " + input_vector_name + " . Fichier inexistant!" + endC)
+        
+    return
+    
 #########################################################################
 # FONCTION renameVectorFile()                                           #
 #########################################################################
-def renameVectorFile(input_vector_name, output_vector_name):
+def renameVectorFile(input_vector_name, output_vector_name, format_vector='ESRI Shapefile'):
     """
     #   Role : Renomage de fichier vecteur
     #   Paramètres :
     #      input_vector_name : Nom du fichier vecteur à copier
     #      output_vector_name : Nom du fichier vecteur de sortie renomé
+    #      format_vector : format du fichier vecteur (par defaut : format shapefile)
     """
 
     # Renomage du fichier
     if os.path.exists(input_vector_name):
-        base_name_input = os.path.splitext(input_vector_name)[0]
-        base_name_output = os.path.splitext(output_vector_name)[0]
-        os.rename(base_name_input + ".dbf", base_name_output + ".dbf")
-        os.rename(base_name_input + ".prj", base_name_output + ".prj")
-        os.rename(base_name_input + ".shx", base_name_output + ".shx")
-        os.rename(base_name_input + ".shp", base_name_output + ".shp")
+        if (format_vector=='ESRI Shapefile') :
+            base_name_input = os.path.splitext(input_vector_name)[0]
+            base_name_output = os.path.splitext(output_vector_name)[0]
+            os.rename(base_name_input + ".dbf", base_name_output + ".dbf")
+            os.rename(base_name_input + ".prj", base_name_output + ".prj")
+            os.rename(base_name_input + ".shx", base_name_output + ".shx")
+            os.rename(base_name_input + ".shp", base_name_output + ".shp")
+        else :
+            os.rename(input_vector_name, output_vector_name)
     else :
         print(bold + yellow + "Impossible de renomer le fichier : " + input_vector_name + " . Fichier inexistant!" + endC)
     return
@@ -221,22 +285,26 @@ def renameVectorFile(input_vector_name, output_vector_name):
 #########################################################################
 # FONCTION moveVectorFile()                                             #
 #########################################################################
-def moveVectorFile(input_vector_name, output_vector_name):
+def moveVectorFile(input_vector_name, output_vector_name, format_vector='ESRI Shapefile'):
     """
     #   Role : Deplacementy de fichier vecteur
     #   Paramètres :
     #      input_vector_name : Nom du fichier vecteur à déplacer
     #      output_vector_name : Nom du fichier vecteur de sortie déplacé
+    #      format_vector : format du fichier vecteur (par defaut : format shapefile)
     """
 
     # Déplacer le fichier
     if os.path.exists(input_vector_name):
-        base_name_input = os.path.splitext(input_vector_name)[0]
-        base_name_output = os.path.splitext(output_vector_name)[0]
-        shutil.move(base_name_input + ".dbf", base_name_output + ".dbf")
-        shutil.move(base_name_input + ".prj", base_name_output + ".prj")
-        shutil.move(base_name_input + ".shx", base_name_output + ".shx")
-        shutil.move(base_name_input + ".shp", base_name_output + ".shp")
+        if (format_vector=='ESRI Shapefile') :
+            base_name_input = os.path.splitext(input_vector_name)[0]
+            base_name_output = os.path.splitext(output_vector_name)[0]
+            shutil.move(base_name_input + ".dbf", base_name_output + ".dbf")
+            shutil.move(base_name_input + ".prj", base_name_output + ".prj")
+            shutil.move(base_name_input + ".shx", base_name_output + ".shx")
+            shutil.move(base_name_input + ".shp", base_name_output + ".shp")
+        else :
+            shutil.move(input_vector_name, output_vector_name)
     else :
         print(bold + yellow + "Impossible de déplacer le fichier : " + input_vector_name + " . Fichier inexistant!" + endC)
     return

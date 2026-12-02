@@ -14,12 +14,17 @@
 
 from __future__ import print_function
 import sys,os,glob
+
 import pandas as pd
 import geopandas as gpd
+import numpy as np
 from shapely.geometry import MultiLineString, LineString, MultiPolygon, Polygon, box, GeometryCollection, Point
 from shapely.strtree import STRtree
 from shapely.ops import unary_union, split, linemerge
+from shapely.validation import make_valid
 from joblib import Parallel, delayed
+import shapely
+
 from Lib_operator import *
 from Lib_log import timeLine
 from Lib_display import bold,black,red,green,yellow,blue,magenta,cyan,endC
@@ -504,6 +509,9 @@ def removeRing(geometry, area_threshold=500):
         # Ne rien faire si la géométrie n'est pas un polygone
         return geometry
 
+########################################################################
+# FONCTION cutPolygonSymetricDifference()                              #
+########################################################################
 
 ########################################################################
 # FUNCTION removeOverlaps()                                            #
@@ -644,35 +652,365 @@ def bufferPolylinesToPolygons(gdf, buffer_distance, field_buff, factor_buff, res
     # RETURNS:
     #     descripteur vers les polygones
     """
-    # 1. Calcul du buffer distance
-    if buffer_distance is None and field_buff != "" :
-        buffer_distance = gdf[field_buff] * factor_buff
-    elif buffer_distance != 0  :
-        buffer_distance = buffer_distance * factor_buff
-    else :
+
+    gdf = gdf.copy()
+
+    # Suppression des géométries nulles ou vides
+    gdf = gdf[
+        gdf.geometry.notna() &
+        ~gdf.geometry.is_empty
+    ].copy()
+
+    if gdf.empty:
+        return gpd.GeoDataFrame(
+            geometry=[],
+            crs=gdf.crs
+        )
+
+    # Suppression de la dimension Z
+    gdf["geometry"] = gdf.geometry.apply(
+        lambda geom: shapely.force_2d(geom)
+        if geom is not None and geom.has_z
+        else geom
+    )
+
+    # Calcul de la distance de buffer
+    if buffer_distance is None and field_buff != "":
+        gdf["__buffer__"] = gdf[field_buff] * factor_buff
+
+    elif buffer_distance != 0:
+        gdf["__buffer__"] = buffer_distance * factor_buff
+
+    else:
         return gdf
 
-    # 2. Ajouter une colonne temporaire pour la distance
-    gdf = gdf.copy()
-    gdf["__buffer__"] = buffer_distance
+    # Buffer individuel de chaque tronçon
+    gdf["geometry"] = gdf.apply(
+        lambda row: row.geometry.buffer(
+            row["__buffer__"],
+            resolution=resolution,
+            cap_style=cap_style
+        ),
+        axis=1
+    )
 
-    # 3. Fusionner toutes les lignes en un seul MultiLineString propre
-    merged_lines = linemerge(unary_union(gdf.geometry))
+    # Supprimer la colonne temporaire
+    gdf = gdf.drop(columns=["__buffer__"])
 
-    # 4. Calculer un buffer avec la distance moyenne ou max
-    if isinstance(buffer_distance, pd.Series):
-        buffer_distance_global = buffer_distance.mean()  # ou .max()
+    # Ne conserver que les géométries polygonales
+    gdf["geometry"] = gdf.geometry.apply(
+        lambda geom: unary_union(geom)
+        if geom is not None and not geom.is_empty
+        else geom
+    )
+
+    return gdf
+
+########################################################################
+# FUNCTION extract_polygons()                                          #
+########################################################################
+def extract_polygons(geom):
+    """
+    # Role : extraction polygones simples
+    """
+    polygons = []
+
+    if geom is None:
+        return polygons
+
+    if geom.is_empty:
+        return polygons
+
+    if geom.geom_type == "Polygon":
+        polygons.append(geom)
+
+    elif geom.geom_type == "MultiPolygon":
+        polygons.extend(list(geom.geoms))
+
+    elif geom.geom_type == "GeometryCollection":
+
+        for g in geom.geoms:
+
+            if g.geom_type == "Polygon":
+                polygons.append(g)
+
+            elif g.geom_type == "MultiPolygon":
+                polygons.extend(list(g.geoms))
+
+    return polygons
+
+########################################################################
+# FUNCTION clean_gdf()                                                 #
+########################################################################
+def clean_gdf(gdf):
+    """
+    # Role : nettoyage GeoDataFrame
+    """
+    # supprimer géométries nulles
+    gdf = gdf[gdf.geometry.notnull()]
+
+    # supprimer géométries vides
+    gdf = gdf[~gdf.geometry.is_empty]
+
+    # réparer géométries invalides
+    gdf["geometry"] = gdf.geometry.apply(make_valid)
+
+    # garder uniquement Polygon/MultiPolygon
+    gdf = gdf[
+        gdf.geometry.geom_type.isin([
+            "Polygon",
+            "MultiPolygon"
+        ])
+    ]
+
+    # supprimer surfaces nulles
+    gdf = gdf[gdf.geometry.area > 0]
+
+    return gdf
+
+########################################################################
+# FUNCTION cutPolygonSymetricDifference()                              #
+########################################################################
+def cutPolygonSymetricDifference(vector_input_1,
+                                 vector_input_2,
+                                 vector_output,
+                                 format_vector='ESRI Shapefile'):
+    """
+    # Rôle : Réalise une différence symétrique entre deux couches polygonales.
+    #
+    # Résultat :
+    #   (A - B) U (B - A)
+    #
+    # Le fichier résultat contient uniquement des polygones simples.
+    #
+    # Paramètres :
+    #   vector_input_1 : premier fichier vecteur
+    #   vector_input_2 : second fichier vecteur
+    #   vector_output  : fichier vecteur de sortie
+    #   format_vector  : format du fichier de sortie
+    """
+
+    # Lecture des fichiers
+    ########################
+    gdf1 = gpd.read_file(vector_input_1)
+    gdf2 = gpd.read_file(vector_input_2)
+
+    # Nettoyage
+    #############
+    gdf1 = clean_gdf(gdf1)
+    gdf2 = clean_gdf(gdf2)
+
+    # Vérification CRS
+    ####################
+    if gdf1.crs != gdf2.crs:
+        gdf2 = gdf2.to_crs(gdf1.crs)
+
+    # Union des géométries
+    ########################
+    geom1 = unary_union(gdf1.geometry)
+    geom2 = unary_union(gdf2.geometry)
+
+    # Différence symétrique
+    #########################
+    geom_diff = geom1.symmetric_difference(geom2)
+
+    # Extraction polygones simples
+    ################################
+    polygons = extract_polygons(geom_diff)
+
+    # Création GeoDataFrame
+    #########################
+    gdf_out = gpd.GeoDataFrame(
+        geometry=polygons,
+        crs=gdf1.crs
+    )
+
+    # Nettoyage final
+    ###################
+    gdf_out = gdf_out[gdf_out.geometry.notnull()]
+    gdf_out = gdf_out[~gdf_out.geometry.is_empty]
+    gdf_out = gdf_out[gdf_out.geometry.area > 0]
+
+    # explode sécurité
+    gdf_out = gdf_out.explode(index_parts=False)
+
+    # reset index
+    gdf_out.reset_index(drop=True, inplace=True)
+
+    # Sauvegarde
+    ##############
+    if len(gdf_out) > 0:
+        gdf_out.to_file(vector_output, driver=format_vector)
+
     else:
-        buffer_distance_global = buffer_distance
+        print(cyan + "cutPolygonSymetricDifference() : " + bold + yelow + "Aucun polygone résultat." + endC)
+    return gdf_out
 
-    # 5. Créer le buffer propre
-    buffered_geom = merged_lines.buffer(buffer_distance_global, resolution, cap_style)
 
-    # 6. Retourner un GeoDataFrame unique
-    gdf_polygons = gpd.GeoDataFrame(geometry=[buffered_geom], crs=gdf.crs)
+#########################################################################
+# FONCTION cutPolygonDifference()                                       #
+#########################################################################
+def cutPolygonDifference(vector_input_1,
+                         vector_input_2,
+                         vector_output,
+                         format_vector='ESRI Shapefile'):
+    """
+    # Rôle :
+    #   Réalise une différence asymétrique entre deux couches polygonales.
+    #
+    # Résultat :
+    #   (A - B)
+    #
+    #   -> conserve uniquement les polygones du fichier 1
+    #      qui ne sont pas dans le fichier 2.
+    #
+    # Le fichier résultat contient uniquement des polygones simples.
+    #
+    # Paramètres :
+    #   vector_input_1 : premier fichier vecteur (A)
+    #   vector_input_2 : second fichier vecteur (B)
+    #   vector_output  : fichier vecteur de sortie
+    #   format_vector  : format du fichier de sortie
+    """
 
-    return gdf_polygons
+    # Lecture des fichiers
+    #######################
+    gdf1 = gpd.read_file(vector_input_1)
+    gdf2 = gpd.read_file(vector_input_2)
 
+    # Nettoyage
+    ############
+    gdf1 = clean_gdf(gdf1)
+    gdf2 = clean_gdf(gdf2)
+
+    # Vérification CRS
+    ###################
+    if gdf1.crs != gdf2.crs:
+        gdf2 = gdf2.to_crs(gdf1.crs)
+
+    # Union des géométries
+    #######################
+    geom1 = unary_union(gdf1.geometry)
+    geom2 = unary_union(gdf2.geometry)
+
+    # Différence asymétrique
+    #########################
+    geom_diff = geom1.difference(geom2)
+
+    # Extraction polygones simples
+    ###############################
+    polygons = extract_polygons(geom_diff)
+
+    # Création GeoDataFrame
+    ########################
+    gdf_out = gpd.GeoDataFrame(
+        geometry=polygons,
+        crs=gdf1.crs
+    )
+
+    # Nettoyage final
+    ##################
+    gdf_out = gdf_out[gdf_out.geometry.notnull()]
+    gdf_out = gdf_out[~gdf_out.geometry.is_empty]
+    gdf_out = gdf_out[gdf_out.geometry.area > 0]
+
+    # explode sécurité
+    gdf_out = gdf_out.explode(index_parts=False)
+
+    # reset index
+    gdf_out.reset_index(drop=True, inplace=True)
+
+    # Sauvegarde
+    #############
+    if len(gdf_out) > 0:
+        gdf_out.to_file(vector_output, driver=format_vector)
+
+    else:
+        print(cyan + "cutPolygonDifference() : " + bold + yelow + "Aucun polygone résultat." + endC)
+    return gdf_out
+
+
+#########################################################################
+# FONCTION cutPolygonIntersection()                                     #
+#########################################################################
+def cutPolygonIntersection(vector_input_1,
+                           vector_input_2,
+                           vector_output,
+                           format_vector='ESRI Shapefile'):
+    """
+    # Rôle :
+    #   Réalise l'intersection entre deux couches polygonales.
+    #
+    # Résultat :
+    #   (A ∩ B)
+    #
+    #   -> conserve uniquement les polygones présents
+    #      à la fois dans le fichier 1 et le fichier 2.
+    #
+    # Le fichier résultat contient uniquement des polygones simples.
+    #
+    # Paramètres :
+    #   vector_input_1 : premier fichier vecteur (A)
+    #   vector_input_2 : second fichier vecteur (B)
+    #   vector_output  : fichier vecteur de sortie
+    #   format_vector  : format du fichier de sortie
+    """
+
+    # Lecture des fichiers
+    ########################
+    gdf1 = gpd.read_file(vector_input_1)
+    gdf2 = gpd.read_file(vector_input_2)
+
+    # Nettoyage
+    ############
+    gdf1 = clean_gdf(gdf1)
+    gdf2 = clean_gdf(gdf2)
+
+    # Vérification CRS
+    ###################
+    if gdf1.crs != gdf2.crs:
+        gdf2 = gdf2.to_crs(gdf1.crs)
+
+    # Union des géométries
+    #######################
+    geom1 = unary_union(gdf1.geometry)
+    geom2 = unary_union(gdf2.geometry)
+
+    # Intersection
+    ###############
+    geom_intersection = geom1.intersection(geom2)
+    # Extraction polygones simples
+    ###############################
+    polygons = extract_polygons(geom_intersection)
+
+    # Création GeoDataFrame
+    ########################
+    gdf_out = gpd.GeoDataFrame(
+        geometry=polygons,
+        crs=gdf1.crs
+    )
+
+    # Nettoyage final
+    #################
+    gdf_out = gdf_out[gdf_out.geometry.notnull()]
+    gdf_out = gdf_out[~gdf_out.geometry.is_empty]
+    gdf_out = gdf_out[gdf_out.geometry.area > 0]
+
+    # explode sécurité
+    gdf_out = gdf_out.explode(index_parts=False)
+
+    # reset index
+    gdf_out.reset_index(drop=True, inplace=True)
+
+    # Sauvegarde
+    ############
+    if len(gdf_out) > 0:
+        gdf_out.to_file(vector_output, driver=format_vector)
+
+    else:
+        print(cyan + "cutPolygonIntersection() : " + bold + yelow + "Aucun polygone résultat." + endC)
+
+    return gdf_out
 
 ########################################################################
 # FONCTION cutShapefileByExtent()                                      #
@@ -796,5 +1134,264 @@ def cutPolygonesByLines(vector_lines_input, vector_poly_input, vector_poly_outpu
     # Mise à jour du Log
     ending_event = "cutPolygonesByLines() : Cuting polygons by lines ending : "
     timeLine(path_time_log,ending_event)
+
+    return
+
+###########################################################################################################################################
+# FUNCTION  findBestNeighborsBulk()  (remplace les appels un par un à findAdjacentPolygons)                                               #
+###########################################################################################################################################
+def findBestNeighborsBulk(gdf, small_fids, fid_column, org_id_list_column, buffer_tolerance):
+    """
+    # ROLE:
+    #   Équivalent vectorisé de "pour chaque petit polygone, findAdjacentPolygons(...)[0]" (le
+    #   meilleur voisin = plus grande aire d'intersection), mais en UNE seule requête spatiale en
+    #   bloc pour tous les petits polygones de la vague, au lieu d'un appel Python + une requête
+    #   spatiale par petit polygone. Les aires d'intersection sont calculées avec les fonctions
+    #   tableau de Shapely 2.0 (shapely.intersection/area sur des ndarray de géométries), qui
+    #   opèrent en code compilé sur tout le tableau d'un coup au lieu d'une boucle Python.
+    #
+    # PARAMETERS:
+    #     gdf : dataframe complet des polygones (indexé par fid_column)
+    #     small_fids : liste des fid des petits polygones de la vague courante
+    #     fid_column, org_id_list_column : mêmes conventions que findAdjacentPolygons()
+    #     buffer_tolerance : tolérance de tampon pour la recherche d'adjacence
+    # RETURNS:
+    #     dict {fid_petit_polygone: fid_meilleur_voisin} (uniquement pour ceux qui ont un voisin)
+    """
+    small_sub = gdf.loc[small_fids]
+    buffered = small_sub.geometry.buffer(buffer_tolerance).to_numpy()
+
+    # Requête spatiale en bloc : pour tout le tableau "buffered" d'un coup, quelles lignes de gdf
+    # (positions, pas labels) intersectent chaque géométrie ? Résultat : deux tableaux parallèles
+    # (position dans "buffered", position dans gdf).
+    input_pos, tree_pos = gdf.sindex.query(buffered, predicate="intersects")
+    if len(input_pos) == 0:
+        return {}
+
+    all_geoms = gdf.geometry.to_numpy()
+    all_fids = gdf[fid_column].to_numpy()
+    all_org_ids = gdf[org_id_list_column].to_numpy()
+    small_fids_arr = small_sub[fid_column].to_numpy()
+    small_org_ids_arr = small_sub[org_id_list_column].to_numpy()
+
+    src_fid = small_fids_arr[input_pos]
+    tgt_fid = all_fids[tree_pos]
+    src_org = small_org_ids_arr[input_pos]
+    tgt_org = all_org_ids[tree_pos]
+    src_geom = buffered[input_pos]
+    tgt_geom = all_geoms[tree_pos]
+
+    # 1er filtre, vectorisé : on écarte soi-même
+    keep = (src_fid != tgt_fid)
+    if not keep.any():
+        return {}
+
+    src_fid, tgt_fid = src_fid[keep], tgt_fid[keep]
+    src_org, tgt_org = src_org[keep], tgt_org[keep]
+    src_geom, tgt_geom = src_geom[keep], tgt_geom[keep]
+
+    # 2e filtre : org_id disjoints (listes Python, pas vectorisable nativement -> boucle, mais
+    # UNIQUEMENT sur les paires déjà réduites par la requête spatiale, donc un ensemble bien plus
+    # petit que "un appel par petit polygone")
+    disjoint = np.fromiter((set(a).isdisjoint(b) for a, b in zip(src_org, tgt_org)), dtype=bool, count=len(src_org))
+    if not disjoint.any():
+        return {}
+
+    src_fid, tgt_fid = src_fid[disjoint], tgt_fid[disjoint]
+    src_geom, tgt_geom = src_geom[disjoint], tgt_geom[disjoint]
+
+    # Aires d'intersection calculées en bloc (vectorisé Shapely 2.0), pas paire par paire
+    inter_geoms = shapely.intersection(src_geom, tgt_geom)
+    inter_areas = shapely.area(inter_geoms)
+
+    valid = inter_areas > 0.00001
+    if not valid.any():
+        return {}
+
+    df_pairs = pd.DataFrame({"src": src_fid[valid], "tgt": tgt_fid[valid], "area": inter_areas[valid]})
+    # Pour chaque petit polygone source, ne garder que le voisin avec la plus grande aire d'intersection
+    best = df_pairs.sort_values("area", ascending=False).drop_duplicates(subset="src", keep="first")
+
+    return dict(zip(best["src"], best["tgt"]))
+
+###########################################################################################################################################
+# FUNCTION mergeSmallPolygons()                                                                                                           #
+###########################################################################################################################################
+def mergeSmallPolygons(gdf, threshold_small_area_poly=1000, fid_column='FID', org_id_list_column='org_id_l', area_column='area', clean_ring=True, buffer_tolerance=0.001, debug=3):
+    """
+    # ROLE:
+    #   Merging des petits polygones à partir de seuils sur la surface du polygone. Même comportement
+    #   que la version par vagues précédente, mais avec deux optimisations supplémentaires :
+    #     1. gdf est indexé par fid_column pour toute la durée du traitement -> accès O(1) au lieu
+    #        de scans O(n) (gdf.loc[gdf[fid_column]==fid]) à chaque lecture/écriture de ligne.
+    #     2. La recherche du meilleur voisin de CHAQUE petit polygone de la vague se fait en UNE
+    #        seule requête spatiale en bloc (findBestNeighborsBulk), au lieu d'un appel Python à
+    #        findAdjacentPolygons() par petit polygone. C'est ce coût d'appel répété qui dominait
+    #        sur de très gros volumes (des centaines de milliers de polygones issus d'une
+    #        vectorisation raster, par exemple) -> gain le plus important sur ce type de cas.
+    #
+    # PARAMETERS:
+    #     gdf : dataframe des polygones à fusionnés d'entrée.
+    #     threshold_small_area_poly : seuil des surfaces des petits polgones (default : THRESHOLD_SMALL_AREA_POLY=1000m2).
+    #     fid_column : nom de la colonne contenant l'identifant du polygones (default : 'FID').
+    #     org_id_list_column : nom de a colonne contenant la liste des valeur d'id d'origine (default : 'org_id_l').
+    #     area_column : nom de la colonne contenant la valeur de la surface du polygones (default : 'area').
+    #     clean_ring : nettoyage des anneaux sur les polygones (default : True).
+    #     buffer_tolerance : tolérance de tampon pour la recherche d'adjacence (default : BUFF_TOLERANCE_SUPERPOSITION=0.001).
+    #     debug : niveau de trace de debug (par défaut : 3).
+    # RETURNS:
+    #     dataframe des petits polygones mergés (index par défaut 0..n-1, comme la version d'origine).
+    """
+    gdf = gdf.copy()
+    gdf['geometry'] = gdf['geometry'].buffer(0)
+
+    if debug >= 1:
+        gdf_small_area_ini = gdf[gdf[area_column] < threshold_small_area_poly]
+        print(cyan + "mergeSmallPolygons() : " + endC + "length small polygon list:", len(gdf_small_area_ini))
+        print(cyan + "mergeSmallPolygons() : " + endC + "length polygons list:", len(gdf))
+
+    # Index par fid : accès O(1) (gdf.loc[[fid]], gdf.at[fid, col]) au lieu de scans O(n)
+    gdf = gdf.set_index(fid_column, drop=False)
+
+    wave = 0
+    while True:
+        gdf_small_area = gdf[gdf[area_column] < threshold_small_area_poly]
+        if gdf_small_area.empty:
+            break
+        wave += 1
+        gdf_small_area = gdf_small_area.sort_values(by=area_column, ascending=True)
+        l_small_poly = gdf_small_area[fid_column].tolist()
+
+        if debug >= 2:
+            print(cyan + "mergeSmallPolygons() : " + endC + "vague %d : %d petits polygones à traiter sur %d au total" % (wave, len(l_small_poly), len(gdf)))
+
+        # 1# Recherche du meilleur voisin de TOUS les petits polygones de la vague en une seule
+        #    requête spatiale en bloc (remplace la boucle d'appels à findAdjacentPolygons())
+        best_target = findBestNeighborsBulk(gdf, l_small_poly, fid_column, org_id_list_column, buffer_tolerance)
+
+        if debug >= 2:
+            nb_no_neighbor = len(l_small_poly) - len(best_target)
+            if nb_no_neighbor > 0:
+                print(cyan + "mergeSmallPolygons() : " + endC + "%d petit(s) polygone(s) sans voisin cette vague" % nb_no_neighbor)
+
+        if not best_target:
+            if debug >= 1:
+                print(cyan + "mergeSmallPolygons() : " + endC + "plus aucun petit polygone n'a de voisin -> arrêt")
+            break
+
+        # 2# Résolution des conflits : une seule fusion par cible dans cette vague ; une cible qui est
+        #    elle-même un petit polygone déjà pris comme source dans la même vague est ignorée (traitée
+        #    à la vague suivante), pour ne jamais fusionner deux fois la même géométrie dans un même passage
+        target_to_smalls = {}
+        for s, t in best_target.items():
+            target_to_smalls.setdefault(t, []).append(s)
+
+        used = set()
+        merges_this_wave = []
+        for t, smalls in target_to_smalls.items():
+            if t in used:
+                continue
+            smalls = [s for s in smalls if s not in used]
+            if not smalls:
+                continue
+            merges_this_wave.append((t, smalls))
+            used.add(t)
+            used.update(smalls)
+
+        # 3# Application des fusions de la vague
+        to_drop_fid = []
+        for t, smalls in merges_this_wave:
+            if t not in gdf.index:
+                continue
+            row_t = gdf.loc[[t]]
+            geom_merged = row_t["geometry"].values[0]
+            new_area = row_t[area_column].values[0]
+            new_org_id_list = list(row_t[org_id_list_column].values[0])
+
+            for s in smalls:
+                if s not in gdf.index:
+                    continue
+                row_s = gdf.loc[[s]]
+                geom_merged = geom_merged.union(row_s["geometry"].values[0])
+                new_area += row_s[area_column].values[0]
+                new_org_id_list += list(row_s[org_id_list_column].values[0])
+
+            if clean_ring:
+                geom_merged = removeRing(geom_merged)
+
+            # Fusionner les multi-polygons (ne marche pas!!) -> même garde-fou que l'original
+            if geom_merged.geom_type not in ('Polygon', 'MultiPolygon'):
+                if debug >= 1:
+                    print(cyan + "mergeSmallPolygons() : " + endC + "fid: %s, EMPTY_CASE" % (t))
+                continue
+
+            new_org_id_list = list(set(new_org_id_list))
+
+            gdf.at[t, "geometry"] = geom_merged
+            gdf.at[t, area_column] = new_area
+            gdf.at[t, org_id_list_column] = new_org_id_list
+
+            to_drop_fid.extend(smalls)
+
+        if to_drop_fid:
+            gdf = gdf.drop(index=to_drop_fid)
+        # Plus besoin de reset_index ici : l'index (le fid) reste stable d'une vague à l'autre.
+
+        # NB : un polygone fusionné qui resterait sous le seuil sera repris automatiquement à la
+        # prochaine vague (gdf_small_area est recalculé en tout début de boucle), pas besoin de le
+        # ré-ajouter manuellement comme dans la version séquentielle d'origine.
+
+    gdf = gdf.reset_index(drop=True)
+
+    if debug >= 1:
+        print(cyan + "mergeSmallPolygons() : " + endC + "Fin des traitements des petits polygones nouveaux polygons list:", len(gdf))
+
+    return gdf
+
+########################################################################
+# FONCTION simplifyVector()                                            #
+########################################################################
+def simplifyVector(vector_input, vector_output, tolerance, preserve_topology=True, epsg=2154, format_vector='ESRI Shapefile'):
+    """
+    # ROLE:
+    #     Simplify the geometries of a vector file (Douglas-Peucker algorithm) and save the result.
+    #
+    # PARAMETERS:
+    #     vector_input (str): the input vector file to be simplified.
+    #     vector_output (str): the output vector file containing the simplified features.
+    #     tolerance (float): simplification level, in CRS units (meters for EPSG:2154).
+    #                        The higher the value, the more simplified the geometries (0 = no change).
+    #     preserve_topology (bool): if True, avoid producing invalid geometries (default is True).
+    #     epsg (int): EPSG code of the desired projection (default is 2154).
+    #     format_vector (str): Format (GDAL driver name) for the output vector file (default is 'ESRI Shapefile').
+    #
+    # RETURNS:
+    #     None
+    #
+    # EXAMPLE:
+    #     simplifyVector('input.shp', 'output.shp', 2.0, True, 2154, 'ESRI Shapefile')
+    #
+    """
+
+    crs = "EPSG:" + str(epsg)
+    input_gdf = gpd.read_file(vector_input)
+
+    # Assigner ou reprojeter le système de coordonnées
+    if input_gdf.crs is None:
+        input_gdf = input_gdf.set_crs(crs)
+    else:
+        input_gdf = input_gdf.to_crs(crs)
+
+    # Corriger les géométries invalides
+    input_gdf['geometry'] = input_gdf['geometry'].apply(lambda geom: geom.buffer(0) if geom is not None and not geom.is_valid else geom)
+
+    # Simplifier les géométries
+    input_gdf['geometry'] = input_gdf.geometry.simplify(tolerance, preserve_topology=preserve_topology)
+
+    # Supprimer les géométries vides ou nulles après simplification
+    simplified_gdf = input_gdf[~(input_gdf.geometry.is_empty | input_gdf.geometry.isna())]
+
+    # Sauvegarder le résultat
+    simplified_gdf.to_file(vector_output, driver=format_vector)
 
     return

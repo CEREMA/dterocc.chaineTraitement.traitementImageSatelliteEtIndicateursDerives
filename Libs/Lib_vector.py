@@ -298,47 +298,44 @@ def getGeometryType(vector_input, format_vector='ESRI Shapefile'):
     # Variable de retour
     geometry_type = None
     if debug >=2:
-       print(cyan + "getGeometryType() : " + endC + "Recherche le type de geometrie du fichier : " + str(vector_input))
+       print(cyan + "getGeometryType() : " + bold + green + "Recherche le type de geometrie du fichier : " + str(vector_input) + endC )
 
     # Recuperation du driver pour le format shape fichier entrée
     driver_input = ogr.GetDriverByName(format_vector)
 
     # Ouverture du fichier shape en lecture
     data_source_input = driver_input.Open(vector_input, 0) # 0 means read-only.
+    if data_source_input is None:
+        print(cyan + "getGeometryType() : " + bold + red + "Fichier non traite! (ouverture impossible) : " + str(vector_input) + endC)
+        sys.exit(1)
+
     if data_source_input is not None:
         # Recuperer la couche
-        layer_input = data_source_input.GetLayer(0)
+        if format_vector == "GPKG":
+            layer_count = data_source_input.GetLayerCount()
+            if layer_count == 0:
+                print(cyan + "deleteFieldsVector() : " + bold + red + f"Erreur : Aucun layer trouvé dans le fichier GPKG {vector_input}.", file=sys.stderr)
+                sys.exit(1) # exit with an error code
+            layer_input = data_source_input.GetLayerByIndex(0)  # Prend la première couche
+        else:
+            layer_input = data_source_input.GetLayer(0)
 
         # Get the input Feature
-        if layer_input.GetFeatureCount() > 0 :
+        layer_input.ResetReading()
 
-            try :
-                feature_input = layer_input.GetFeature(0)
-            except:
-                print(cyan + "getGeometryType() : " + endC + bold + yellow + "Could not open  feature : " + str(layer_input.GetFeature(0)) + "  du fichier %s : " %(vector_input) + endC)
-                geom_type_input = layer_input.GetGeomType()
-                geometry_type = ogr.GeometryTypeToName(geom_type_input).upper().split()[-1]
-                if debug >=2:
-                    print(cyan + "getGeometryType() : %s " %(str(geometry_type)) + bold + green + "Recuperation du type de géométrie du fichier %s : " %(vector_input) + endC)
-                return geometry_type
-
-            # Get polygon geometry
-            geometry = feature_input.GetGeometryRef()
-            if geometry != None :
-                geometry_type = geometry.GetGeometryName()
-            elif layer_input.GetFeatureCount() > 1 :
-                for idFeature in range(1,layer_input.GetFeatureCount()) :
-                    feature_input = layer_input.GetFeature(idFeature)
-                    geometry = feature_input.GetGeometryRef()
-                    if geometry != None :
-                        geometry_type = geometry.GetGeometryName()
-                        break
+        for feature_input in layer_input:
+            if feature_input is None:
+                continue
+            geom = feature_input.GetGeometryRef()
+            if geom is not None:
+                geometry_type = geom.GetGeometryName().upper()
+                break  # une suffit
 
         # Fermeture du fichier shape
         data_source_input.Destroy()
 
     if debug >=2:
-        print(cyan + "getGeometryType() : %s " %(str(geometry_type)) + bold + green + "Recuperation du type de géométrie du fichier %s : " %(vector_input) + endC)
+        print(cyan + "getGeometryType() : " + bold + green + "Recuperation du type de géométrie  : '%s' du fichier %s  " %(str(geometry_type), vector_input) + endC)
 
     if geometry_type == None :
         print(cyan + "getGeometryType() : " + bold + yellow + "Impossible d'ouvrir le fichier shape ou de definir le type de géométrie : " + vector_input + endC)
@@ -1494,7 +1491,7 @@ def simplifyVector(vector_input ,vector_output, tolerance, format_vector='ESRI S
     data_source_input = driver.Open(vector_input, 0)
 
     if data_source_input is None:
-        print(cyan + "simplifyVector() : " + bold + read + "Could not open file : " + str(vector_input))
+        print(cyan + "simplifyVector() : " + bold + red + "Could not open file : " + str(vector_input) + endC)
         sys.exit(1)
 
     # Récupération des cractéristiques du fichier en entrée (type de géométrie, projection...)
@@ -1950,17 +1947,20 @@ def multigeometries2geometries(vector_input, vector_output, fields_list=[], inpu
     #       input_geom_type : le type des multi-géométries à transformer
     #       format_vector : format du fichier vecteur
     """
-
+    debug = 5
     if debug >=2:
         print(cyan + "multigeometries2geometries() : " + endC + "Transformation des geometries de type multi-géometrie en géometrie simple du vecteur " + vector_input)
 
     # Lecture du fichier en entrée
     driver = ogr.GetDriverByName(format_vector)
-    data_source_input = driver.Open(vector_input, 0) # 0 means read-only. 1 means writeable.
+    if driver is None:
+        print(cyan + "multigeometries2geometries() : " + bold + red + "Driver OGR inconnu : " + str(format_vector) + endC)
+        sys.exit(1)
 
+    data_source_input = driver.Open(vector_input, 0) # 0 means read-only. 1 means writeable.
     if data_source_input is None:
         print(cyan + "multigeometries2geometries() : " + bold + red  + "Fichier non traite! (ouverture impossible) : " + str(vector_input) + endC)
-        return
+        sys.exit(1)
 
     # Récupération des cractéristiques du fichier en entrée (type de géométrie, projection...)
     layer_input = data_source_input.GetLayer()
@@ -1972,7 +1972,7 @@ def multigeometries2geometries(vector_input, vector_output, fields_list=[], inpu
         # Copy vector_output
         driver.CopyDataSource(data_source_input,vector_output)
         data_source_input.Destroy()
-        return
+        sys.exit(1)
 
     # Lecture des infos de la couche
     name_layer_input = layer_input.GetName()
@@ -1989,7 +1989,7 @@ def multigeometries2geometries(vector_input, vector_output, fields_list=[], inpu
         print(cyan + "multigeometries2geometries() : " + bold + yellow  + "Fichier non traite! geometry inconnue non multi : " + str(vector_input) + endC)
         driver.CopyDataSource(data_source_input,vector_output)
         data_source_input.Destroy()
-        return
+        sys.exit(1)
 
     # Si le fichier vecteur de sortie existe on le supprime
     if os.path.exists(vector_output):
@@ -3776,7 +3776,7 @@ def cutoutVectors(vector_cut, vectors_input_list, vectors_output_list, overwrite
             print("Fichier vecteur de sortie : " + str(vector_output))
 
         # Découpage unitaire du vecteur
-        cutVectorAll(vector_cut, vector_input, vector_output, overwrite, format_vector)
+        cutVectorAll(vector_cut, vector_input, vector_output, format_vector, overwrite)
 
         if debug >=3:
             print("Fichier vecteur découpé de sortie  : " + str(vector_output) + "\n")
@@ -3788,15 +3788,15 @@ def cutoutVectors(vector_cut, vectors_input_list, vectors_output_list, overwrite
 #########################################################################
 # FONCTION cutVectorAll()                                               #
 #########################################################################
-def cutVectorAll(vector_cut, vector_input, vector_output, overwrite=True, format_vector='ESRI Shapefile'):
+def cutVectorAll(vector_cut, vector_input, vector_output, format_vector='ESRI Shapefile', overwrite=True):
     """
     #   Rôle : Découper un fichier shape par l'emprise d'un autre fichier shape de tout type de geometrie
     #   Paramètres en entrée :
     #       vector_cut : fichier shape de découpage
     #       vector_input : le fichier shape à découper
     #       vector_output:  le fichiers shape résultat découpé
-    #       overwrite: si le fichier existe il est ecrasé (cas par défaut)
     #       format_vector : format du fichier vecteur
+    #       overwrite: si le fichier existe il est ecrasé (cas par défaut)
     """
 
     if debug >=2:
@@ -3819,7 +3819,7 @@ def cutVectorAll(vector_cut, vector_input, vector_output, overwrite=True, format
         print(cyan + "cutVectorAll() : " + bold + red + "!!! Une erreur c'est produite au cours du découpage du vecteur : " + vector_input + endC, file=sys.stderr)
 
     if debug >=2:
-        print(cyan + "cutVectorAll() : " + endC + "Le fichier vecteur " + vector_input  + " a ete decoupe resultat : " + vector_output + " type geom = " +geom_type)
+        print(cyan + "cutVectorAll() : " + endC + "Le fichier vecteur " + vector_input  + " a ete decoupe resultat : " + vector_output + " type geom = " + geom_type)
     return
 
 #########################################################################

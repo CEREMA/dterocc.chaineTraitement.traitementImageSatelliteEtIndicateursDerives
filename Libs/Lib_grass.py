@@ -197,9 +197,6 @@ def initializeGrass_v7(work_dir, xmin, xmax, ymin, ymax, pixel_size_x, pixel_siz
         os.makedirs(gisdb)
 
     # Initialisation de la connexion à la géodatabase encore vide (pour récupérer les scripts GRASS et créer le 2ème niveau)
-    print("Debug GF :")
-    print(gisbase)
-    print(gisdb)
     connectionGrass(gisbase, gisdb)
 
     # Création du 2ème niveau de la géodatabase : 'location', avec un système de coordonnées spécifique

@@ -17,17 +17,14 @@
 # IMPORTS UTILES
 import sys, os, glob, datetime, re
 import six
-if six.PY2:
-    from dbfpy import dbf
+
+from dbfpy3 import dbf
+try:
+    import libpysal
+    IS_libpysal = True
+except Exception:
     import pysal
-else:
-    from dbfpy3 import dbf
-    try:
-        import libpysal
-        IS_libpysal = True
-    except Exception:
-        import pysal
-        IS_libpysal = False
+    IS_libpysal = False
 import csv
 import numpy
 import pandas

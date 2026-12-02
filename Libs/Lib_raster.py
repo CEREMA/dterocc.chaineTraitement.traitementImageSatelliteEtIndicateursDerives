@@ -16,7 +16,7 @@
 
 # IMPORTS DIVERS
 from __future__ import print_function
-import os,glob,sys,shutil,time, numpy
+import os,glob,sys,re,shutil,time, numpy
 
 from sklearn.cluster import KMeans
 from osgeo import gdal, osr, gdalnumeric, gdalconst
@@ -40,20 +40,30 @@ from Lib_xml import parseDom, getListNodeDataDom, getListValueAttributeDom
 debug = 1
 
 # Les parametres de la fonction OTB otbcli_BinaryMorphologicalOperation a changé à partir de la version 7.0 de l'OTB
-pythonpath = os.environ["PYTHONPATH"]
 if debug >= 3:
-    print ("Identifier la version d'OTB : ")
-pythonpath_list = pythonpath.split(os.sep)
-otb_info = ""
-for info in pythonpath_list :
-    if info.find("OTB") > -1:
-        otb_info = info.split("-")[1]
-        break
+    print("Identifier la version d'OTB :")
+
+otb_install_dir = os.environ.get("OTB_INSTALL_DIR", "")
+
+match = re.search(
+    r"OTB[-_]?(\d+(?:\.\d+)+)",
+    os.path.basename(otb_install_dir)
+)
+
+otb_info = match.group(1) if match else ""
+
+if not otb_info:
+    raise RuntimeError(
+        "Impossible de détecter la version OTB. "
+        "Vérifiez la variable OTB_INSTALL_DIR."
+    )
+
 if debug >= 4:
-    print (otb_info)
-if int(otb_info.split(".")[0]) >= 7 :
+    print("Version OTB détectée :", otb_info)
+
+if int(otb_info.split(".")[0]) >= 7:
     IS_VERSION_UPPER_OTB_7_0 = True
-else :
+else:
     IS_VERSION_UPPER_OTB_7_0 = False
 
 #########################################################################
@@ -932,7 +942,7 @@ def changeDataValueToOtherValueBis(image_input, image_output, value_to_change,  
 #########################################################################
 # FONCTION cutImageByVector()                                           #
 #########################################################################
-def cutImageByVector(cut_shape_file ,input_image, output_image, pixel_size_x=None, pixel_size_y=None, in_line=False, no_data_value=0, epsg=0, format_raster="GTiff", format_vector='ESRI Shapefile'):
+def cutImageByVector(cut_shape_file, input_image, output_image, pixel_size_x=None, pixel_size_y=None, in_line=False, no_data_value=0, epsg=0, format_raster="GTiff", format_vector='ESRI Shapefile'):
     """
     #   Rôle : Cette fonction découpe une image (.tif) par un vecteur (.shp)
     #   Paramètres en entrée :
@@ -1038,11 +1048,16 @@ def cutImageByVector(cut_shape_file ,input_image, output_image, pixel_size_x=Non
         print("\n")
 
     # Découpage grace à gdal
-    pixel_debord = 0.5
+    pixel_debord = pixel_size_x
     if in_line :
         pixel_debord = 0
 
-    command = 'gdalwarp -t_srs EPSG:%s -te %s %s %s %s -tap -cblend %s -multi -wo "NUM_THREADS=ALL_CPUS" -tr %s %s -dstnodata %s -cutline %s -overwrite -of %s %s %s' %(str(epsg_proj), opt_xmin, opt_ymin, opt_xmax, opt_ymax, str(pixel_debord), pixel_size_x, pixel_size_y, str(no_data_value), cut_shape_file, format_raster, input_image, output_image)
+    # Set value nodata
+    command = 'gdal_edit.py -a_nodata %s %s' %(no_data_value, input_image)
+    exit_code = os.system(command)
+
+    # Decoupe avec gdalwarp
+    command = 'gdalwarp -t_srs EPSG:%s -te %s %s %s %s -tap -cblend %s -multi -wo "NUM_THREADS=ALL_CPUS" -tr %s %s -tap -dstnodata %s -cutline %s -overwrite -of %s %s %s' %(str(epsg_proj), opt_xmin, opt_ymin, opt_xmax, opt_ymax, str(pixel_debord), pixel_size_x, pixel_size_y, str(no_data_value), cut_shape_file, format_raster, input_image, output_image)
 
     if debug >= 4:
         print(command)
