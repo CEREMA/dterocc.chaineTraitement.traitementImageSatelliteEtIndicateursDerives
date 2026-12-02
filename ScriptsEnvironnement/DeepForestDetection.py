@@ -449,7 +449,7 @@ def decoupeImageTraining( training_input, vector_training_input, path_output, si
                     y4 = ymin - debord * pixel_size                  # x4,y4          x3,y3
                     polygons_attr_coord_dico = {1:[[x1, y1, x2, y2, x3, y3, x4, y4], {}]}
                     createPolygonsFromCoordList({}, polygons_attr_coord_dico, vector_cut_buf, epsg, format_vector)
-                    thread = threading.Thread(target=cutVectorAll, args=(vector_cut_buf, vector_training_input, output_train_vector, overwrite, format_vector))
+                    thread = threading.Thread(target=cutVectorAll, args=(vector_cut_buf, vector_training_input, output_train_vector, format_vector, overwrite))
                     thread.start()
                     thread_list.append(thread)
 
@@ -486,7 +486,7 @@ def decoupeImageTraining( training_input, vector_training_input, path_output, si
                 y4 = ymin - debord * pixel_size                  # x4,y4          x3,y3
                 polygons_attr_coord_dico = {1:[[x1, y1, x2, y2, x3, y3, x4, y4], {}]}
                 createPolygonsFromCoordList({}, polygons_attr_coord_dico, vector_cut_buf, epsg, format_vector)
-                thread = threading.Thread(target=cutVectorAll, args=(vector_cut_buf, vector_training_input, output_train_vector, overwrite, format_vector))
+                thread = threading.Thread(target=cutVectorAll, args=(vector_cut_buf, vector_training_input, output_train_vector, format_vector, overwrite))
                 thread.start()
                 thread_list.append(thread)
 
