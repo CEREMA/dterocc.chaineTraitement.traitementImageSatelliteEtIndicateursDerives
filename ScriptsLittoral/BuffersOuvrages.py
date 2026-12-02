@@ -102,7 +102,7 @@ def buffersOuvrages(input_tdc_shp, output_dir, buf_pos, buf_neg, input_cut_vecto
         sys.exit(1)
 
     # Découpe du TDC par le shapefile en entrée pour la suppression des artéfacts
-    cutVectorAll(input_cut_vector, input_tdc_shp, tdc_decoup_vector, overwrite, format_vector)
+    cutVectorAll(input_cut_vector, input_tdc_shp, tdc_decoup_vector, format_vector, overwrite)
 
     # Buffer positif puis négatif sur le tdc pour extraire les ouvrages
     bufferVector(input_tdc_shp, temp_buf_vector, str(buf_pos), "", 1.0, 10, format_vector)

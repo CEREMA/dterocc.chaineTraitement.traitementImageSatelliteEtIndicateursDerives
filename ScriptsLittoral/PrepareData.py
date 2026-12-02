@@ -179,7 +179,7 @@ def prepareData(input_buffer_tdc, input_paysage, output_dir, input_repertories_l
         repertory_images_sources_list = []
         for paysage in id_paysage_list:
             for repertory_images_source in repertory_images_sources_list_temp:
-                if str(paysage) in repertory_images_source.split(os.sep)[-1]:
+                if str(paysage) in repertory_images_source.split(os.sep)[-1].split("_")[-2][-4:]:
                     repertory_images_sources_list.append(repertory_images_source)
         if debug >= 3:
             print("repertory_images_sources_list " + str(repertory_images_sources_list))

@@ -189,7 +189,7 @@ def polygonMerToTDC(input_im_ndvi_dico, output_dir, input_sea_points, fct_bin_ma
             convertePolygon2Polylines(poly_mer_shp_ferm, polyline_mer, overwrite, format_vector)
 
             # Découpe du TDC polyline_mer avec le polygone négatif
-            cutVectorAll(true_values_buffneg, polyline_mer, polyline_tdc, overwrite, format_vector)
+            cutVectorAll(true_values_buffneg, polyline_mer, polyline_tdc, format_vector, overwrite)
 
             # Simplification du TDC
             simplifyVector(polyline_tdc, polyline_tdc_simplif, simplif, format_vector)
@@ -198,7 +198,7 @@ def polygonMerToTDC(input_im_ndvi_dico, output_dir, input_sea_points, fct_bin_ma
             bufferVector(input_cut_vector, decoup_buffneg, -1, "", 1.0, 10, format_vector)
 
             # Découpe du TDC polyline_mer avec le buffer négatif du polygone mer
-            cutVectorAll(decoup_buffneg, polyline_tdc_simplif, polyline_tdc_simplif_decoup, overwrite, format_vector)
+            cutVectorAll(decoup_buffneg, polyline_tdc_simplif, polyline_tdc_simplif_decoup, format_vector, overwrite)
 
             tdc_final = polyline_tdc_simplif_decoup
 

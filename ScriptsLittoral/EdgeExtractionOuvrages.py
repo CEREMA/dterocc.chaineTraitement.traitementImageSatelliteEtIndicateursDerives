@@ -283,7 +283,7 @@ def sobelToOuvrages(input_im_seuils_dico, output_dir, input_cut_vector, no_data_
             cleanMiniAreaPolygons(sobel_binary_mask_vector, sobel_binary_mask_vector_cleaned, 15, ID, format_vector)
 
             # Découpe par le buffer négatif autour des true data
-            cutVectorAll(true_values_buffneg, sobel_binary_mask_vector_cleaned, ouvrages_decoup_final, overwrite, format_vector)
+            cutVectorAll(true_values_buffneg, sobel_binary_mask_vector_cleaned, ouvrages_decoup_final, format_vector, overwrite)
             sobel_ouvrages_shp_list.append(ouvrages_decoup_final)
 
         return sobel_ouvrages_shp_list
